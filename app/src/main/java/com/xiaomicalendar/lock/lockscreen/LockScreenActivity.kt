@@ -1,0 +1,150 @@
+package com.xiaomicalendar.lock.lockscreen
+
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.xiaomicalendar.lock.ui.theme.XiaomiCalendarTheme
+
+class LockScreenActivity : ComponentActivity() {
+
+    private val wakeTokenState = mutableLongStateOf(System.nanoTime())
+    private var isPreviewMode: Boolean = false
+
+    private val wakeBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_ON -> wakeTokenState.longValue = System.nanoTime()
+                Intent.ACTION_SCREEN_OFF -> if (!isPreviewMode) finishNoAnim()
+                Intent.ACTION_USER_PRESENT -> if (!isPreviewMode) finishNoAnim()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        isPreviewMode = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
+        val token = intent.getLongExtra(EXTRA_WAKE_TOKEN, 0L)
+        if (token != 0L) {
+            wakeTokenState.longValue = token
+        }
+
+        configureLockScreenWindow()
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(
+            this,
+            wakeBroadcastReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
+        setContent {
+            XiaomiCalendarTheme {
+                LockScreenContent(
+                    wakeToken = wakeTokenState.longValue,
+                    isPreview = isPreviewMode,
+                    onReplayWake = { wakeTokenState.longValue = System.nanoTime() },
+                    onUnlockRequested = { handleUnlockRequest() }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        isPreviewMode = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
+        val token = intent.getLongExtra(EXTRA_WAKE_TOKEN, 0L)
+        if (token != 0L) {
+            wakeTokenState.longValue = token
+        }
+    }
+
+    override fun onDestroy() {
+        try {
+            unregisterReceiver(wakeBroadcastReceiver)
+        } catch (_: Exception) {
+        }
+        super.onDestroy()
+    }
+
+    private fun configureLockScreenWindow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            @Suppress("DEPRECATION")
+            window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }
+
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
+        controller.hide(WindowInsetsCompat.Type.navigationBars())
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    private fun handleUnlockRequest() {
+        if (isPreviewMode) {
+            finishNoAnim()
+            return
+        }
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (km != null && km.isKeyguardLocked) {
+            km.requestDismissKeyguard(
+                this,
+                object : KeyguardManager.KeyguardDismissCallback() {
+                    override fun onDismissSucceeded() {
+                        finishNoAnim()
+                    }
+
+                    override fun onDismissCancelled() {
+                        // User cancelled fingerprint/PIN; keep lock screen visible
+                    }
+
+                    override fun onDismissError() {
+                        finishNoAnim()
+                    }
+                }
+            )
+        } else {
+            finishNoAnim()
+        }
+    }
+
+    private fun finishNoAnim() {
+        finish()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
+    companion object {
+        const val EXTRA_WAKE_TOKEN = "extra_wake_token"
+        const val EXTRA_IS_PREVIEW = "extra_is_preview"
+    }
+}

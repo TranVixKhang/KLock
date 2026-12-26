@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">KLock</string>
+    <string name="widget_name">KLock Lịch Âm Dương VN</string>
+    <string name="widget_description">Hiển thị lịch Dương và Âm lịch Việt Nam gọn gàng trên màn hình chính, chuyển tháng/năm nhanh.</string>
+</resources>
