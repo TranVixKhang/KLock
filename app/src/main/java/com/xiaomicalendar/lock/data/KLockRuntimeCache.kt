@@ -22,8 +22,8 @@ data class WallpaperBleedData(
 )
 
 /**
- * Process-wide in-memory cache so LockScreenActivity renders on frame 0 with zero DataStore/SQLite/GPU blur stall.
- * Designed specifically for smooth instant wake on budget / low-RAM Android devices.
+ * Process-wide in-memory cache so LockScreenActivity renders on frame 0 with zero
+ * DataStore / SQLite / disk photo decode / GPU blur stall — even on double-tap to wake on budget phones.
  */
 object KLockRuntimeCache {
     @Volatile
@@ -39,8 +39,53 @@ object KLockRuntimeCache {
     var weather: WeatherSnapshot? = null
 
     private val bleedMap = ConcurrentHashMap<String, WallpaperBleedData>()
+    private val wallpaperBitmapMap = ConcurrentHashMap<String, ImageBitmap>()
 
     fun getCachedBleed(uriString: String): WallpaperBleedData? = bleedMap[uriString]
+
+    fun getCachedWallpaper(uriString: String): ImageBitmap? = wallpaperBitmapMap[uriString]
+
+    suspend fun getOrDecodeWallpaper(context: Context, uriString: String): ImageBitmap? {
+        wallpaperBitmapMap[uriString]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            try {
+                val uri = Uri.parse(uriString)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+                val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+                var sample = 1
+                while (maxDim / sample > 960) sample *= 2
+
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                val bmp = context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, opts)
+                } ?: return@withContext null
+
+                val img = bmp.asImageBitmap()
+                if (wallpaperBitmapMap.size > 4) wallpaperBitmapMap.clear()
+                wallpaperBitmapMap[uriString] = img
+                img
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    suspend fun prewarmAllSlots(context: Context, settings: AppSettings) {
+        this.settings = settings
+        for (slot in 0..2) {
+            val uri = settings.slotUri(slot)
+            if (!uri.isNullOrBlank()) {
+                getOrDecodeWallpaper(context, uri)
+                getOrComputeBleed(context, uri)
+            }
+        }
+    }
 
     suspend fun getOrComputeBleed(context: Context, uriString: String): WallpaperBleedData? {
         bleedMap[uriString]?.let { return it }
@@ -52,7 +97,6 @@ object KLockRuntimeCache {
                     BitmapFactory.decodeStream(it, null, opts)
                 } ?: return@withContext null
 
-                // Downscale to tiny 36x64 bitmap and run a fast 2-pass box blur in RAM (~9 KB total!)
                 val tinyW = 36
                 val tinyH = 64
                 val scaled = Bitmap.createScaledBitmap(raw, tinyW, tinyH, true)
@@ -108,7 +152,6 @@ object KLockRuntimeCache {
     private fun fastBoxBlur(src: IntArray, w: Int, h: Int, radius: Int): IntArray {
         val temp = IntArray(w * h)
         val dst = IntArray(w * h)
-        // Horizontal pass
         for (y in 0 until h) {
             val row = y * w
             for (x in 0 until w) {
@@ -125,7 +168,6 @@ object KLockRuntimeCache {
                 temp[row + x] = (0xFF shl 24) or ((r / cnt) shl 16) or ((g / cnt) shl 8) or (b / cnt)
             }
         }
-        // Vertical pass
         for (x in 0 until w) {
             for (y in 0 until h) {
                 var r = 0; var g = 0; var b = 0; var cnt = 0

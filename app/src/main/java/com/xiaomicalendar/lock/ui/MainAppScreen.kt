@@ -221,13 +221,9 @@ fun MainAppScreen(
     val calPulse by calendarRepo.observeCalendarChanges().collectAsState(initial = 0L)
     var isSyncingCloud by remember { mutableStateOf(false) }
 
-    // Keep RAM cache synced with latest settings & pre-blurred active wallpaper
+    // Keep RAM cache synced with latest settings & pre-warm all 3 wallpaper bitmaps + bleed
     LaunchedEffect(settings) {
-        KLockRuntimeCache.settings = settings
-        val activeUri = settings.slotUri(settings.activeSlotIndex)
-        if (!activeUri.isNullOrBlank()) {
-            KLockRuntimeCache.getOrComputeBleed(context, activeUri)
-        }
+        KLockRuntimeCache.prewarmAllSlots(context, settings)
     }
 
     // Trigger Google Cloud Calendar sync once when opening KLock app (battery friendly)
@@ -1625,6 +1621,8 @@ fun MainAppScreen(
                             localRefreshKey++
                             showEventDialog = false
                             Toast.makeText(context, "Đã xóa khỏi Google Calendar", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Không thể xóa — lịch này chỉ cho xem hoặc chưa có quyền Ghi", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }

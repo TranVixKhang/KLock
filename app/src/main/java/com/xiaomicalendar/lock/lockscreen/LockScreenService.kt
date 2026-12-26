@@ -45,8 +45,7 @@ class LockScreenService : Service() {
                 Intent.ACTION_SCREEN_ON -> {
                     prestageJob?.cancel()
                     val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                    if (km?.isKeyguardLocked == true) {
-                        // If LockScreenActivity is already pre-staged, singleTop delivers onNewIntent instantaneously (0ms!)
+                    if (km?.isKeyguardLocked == true && !LockScreenActivity.isForegroundOnLockScreen) {
                         launchLockScreen(
                             context = context,
                             triggerWakeAnim = latestSettings.wakeAnimationEnabled
@@ -57,16 +56,14 @@ class LockScreenService : Service() {
                     if (!latestSettings.prestageEnabled) return
                     prestageJob?.cancel()
                     prestageJob = serviceScope.launch {
-                        // Wait for display hardware to finish powering off so we never interfere with power button
-                        delay(380L)
+                        // Brief settle delay (120ms) so double-tap-to-sleep completes cleanly without interfering
+                        delay(120L)
                         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
                         if (pm?.isInteractive == true) return@launch
-                        warmRuntimeCache(context, latestSettings)
-                        if (pm?.isInteractive == true) return@launch
-                        // Pre-stage silently with turnScreenOn=false so next wake renders at frame 0!
-                        if (!LockScreenActivity.isAlive) {
+                        if (!LockScreenActivity.isForegroundOnLockScreen) {
                             launchLockScreen(context = context, triggerWakeAnim = false)
                         }
+                        warmRuntimeCache(context, latestSettings)
                     }
                 }
             }
@@ -90,15 +87,11 @@ class LockScreenService : Service() {
         val settingsRepo = SettingsRepository(applicationContext)
         val calendarRepo = CalendarRepository(applicationContext)
 
-        // Keep RAM cache hot with latest settings + pre-blurred wallpaper bleed
+        // Keep RAM cache hot with latest settings + all 3 wallpaper ImageBitmaps & pre-blurred bleed
         serviceScope.launch {
             settingsRepo.settingsFlow.collectLatest { settings ->
                 latestSettings = settings
-                KLockRuntimeCache.settings = settings
-                val activeUri = settings.slotUri(settings.activeSlotIndex)
-                if (!activeUri.isNullOrBlank()) {
-                    KLockRuntimeCache.getOrComputeBleed(applicationContext, activeUri)
-                }
+                KLockRuntimeCache.prewarmAllSlots(applicationContext, settings)
             }
         }
 
@@ -143,11 +136,7 @@ class LockScreenService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private suspend fun warmRuntimeCache(context: Context, settings: AppSettings) {
-        KLockRuntimeCache.settings = settings
-        val activeUri = settings.slotUri(settings.activeSlotIndex)
-        if (!activeUri.isNullOrBlank()) {
-            KLockRuntimeCache.getOrComputeBleed(context, activeUri)
-        }
+        KLockRuntimeCache.prewarmAllSlots(context, settings)
         val calRepo = CalendarRepository(context)
         val ym = YearMonth.now()
         KLockRuntimeCache.eventsMonth = ym
@@ -204,6 +193,7 @@ class LockScreenService : Service() {
             val intent = Intent(context, LockScreenActivity::class.java).apply {
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
                         Intent.FLAG_ACTIVITY_NO_ANIMATION or
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS

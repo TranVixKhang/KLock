@@ -134,6 +134,10 @@ import kotlin.math.roundToInt
 
 private enum class LockWidgetSheet { WEATHER, BATTERY, SUN, CLOCK }
 
+private const val INFINITE_PAGER_COUNT = 30_000
+private const val INFINITE_PAGER_BASE = 15_000
+private fun pageToSlot(page: Int): Int = ((page % 3) + 3) % 3
+
 @Composable
 fun LockScreenContent(
     wakeToken: Long,
@@ -215,39 +219,41 @@ private fun LockScreenBody(
     var isSyncingCalendar by remember { mutableStateOf(false) }
     var syncStatusBadge by remember { mutableStateOf<String?>(null) }
 
-    // 3-slot swipeable wallpaper pager — initialized directly to real persisted activeSlotIndex!
+    // 3-slot INFINITE circular wallpaper pager — initialized directly to persisted activeSlotIndex!
     val pagerState = rememberPagerState(
-        initialPage = settings.activeSlotIndex.coerceIn(0, 2),
-        pageCount = { 3 }
+        initialPage = INFINITE_PAGER_BASE + settings.activeSlotIndex.coerceIn(0, 2),
+        pageCount = { INFINITE_PAGER_COUNT }
     )
     var lastPersistedSlot by remember { mutableIntStateOf(settings.activeSlotIndex.coerceIn(0, 2)) }
 
-    // Sync external changes (e.g. user changed slot #3 inside KLock app)
+    // Sync external changes (e.g. user changed slot #3 inside KLock app) via shortest circular delta
     LaunchedEffect(settings.activeSlotIndex) {
         val target = settings.activeSlotIndex.coerceIn(0, 2)
         if (target != lastPersistedSlot) {
             lastPersistedSlot = target
-            if (pagerState.currentPage != target) {
-                pagerState.scrollToPage(target)
+            val currentSlot = pageToSlot(pagerState.currentPage)
+            if (currentSlot != target) {
+                val delta = ((target - currentSlot + 4) % 3) - 1
+                pagerState.scrollToPage(pagerState.currentPage + delta)
             }
         }
     }
 
     // Persist only genuine user swipes on lock screen
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }
+        snapshotFlow { pageToSlot(pagerState.settledPage) }
             .distinctUntilChanged()
             .drop(1)
-            .collect { settled ->
-                if (settled != lastPersistedSlot) {
-                    lastPersistedSlot = settled
-                    settingsRepo.setActiveSlotIndex(settled)
+            .collect { settledSlot ->
+                if (settledSlot != lastPersistedSlot) {
+                    lastPersistedSlot = settledSlot
+                    settingsRepo.setActiveSlotIndex(settledSlot)
                 }
             }
     }
 
     // Dynamic color bleed + ultra-lightweight pre-blurred bitmap from RAM cache (zero GPU blur lag!)
-    val activeSlot = pagerState.currentPage.coerceIn(0, 2)
+    val activeSlot = pageToSlot(pagerState.currentPage)
     val preset = BuiltInWallpapers[activeSlot % BuiltInWallpapers.size]
     val activeUri = settings.slotUri(activeSlot)
     var bleedData by remember(activeSlot, activeUri) {
@@ -443,18 +449,38 @@ private fun LockScreenBody(
             ) {
                 HorizontalPager(
                     state = pagerState,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
-                    val slotUri = settings.slotUri(page)
-                    val pPreset = BuiltInWallpapers[page % BuiltInWallpapers.size]
+                    val slot = pageToSlot(page)
+                    val slotUri = settings.slotUri(slot)
+                    val pPreset = BuiltInWallpapers[slot % BuiltInWallpapers.size]
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (!slotUri.isNullOrBlank()) {
-                            AsyncImage(
-                                model = Uri.parse(slotUri),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            var cachedBitmap by remember(slotUri) {
+                                mutableStateOf(KLockRuntimeCache.getCachedWallpaper(slotUri))
+                            }
+                            LaunchedEffect(slotUri) {
+                                if (cachedBitmap == null) {
+                                    cachedBitmap = KLockRuntimeCache.getOrDecodeWallpaper(context, slotUri)
+                                }
+                            }
+                            val bmp = cachedBitmap
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                AsyncImage(
+                                    model = Uri.parse(slotUri),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         } else {
                             Box(modifier = Modifier.fillMaxSize().background(pPreset.brush()))
                         }
@@ -683,7 +709,7 @@ private fun LockScreenBody(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     repeat(3) { idx ->
-                        val active = idx == pagerState.currentPage
+                        val active = idx == activeSlot
                         Box(
                             modifier = Modifier
                                 .height(5.dp)
@@ -691,7 +717,12 @@ private fun LockScreenBody(
                                 .clip(CircleShape)
                                 .background(if (active) Color.White else Color.White.copy(alpha = 0.42f))
                                 .clickable {
-                                    scope.launch { pagerState.animateScrollToPage(idx) }
+                                    val delta = ((idx - activeSlot + 4) % 3) - 1
+                                    if (delta != 0) {
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(pagerState.currentPage + delta)
+                                        }
+                                    }
                                 }
                         )
                     }

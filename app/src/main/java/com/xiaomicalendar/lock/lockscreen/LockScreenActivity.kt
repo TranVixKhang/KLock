@@ -28,19 +28,25 @@ class LockScreenActivity : ComponentActivity() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_ON -> {
-                    val now = System.nanoTime()
-                    wakeTokenState.longValue = now
-                    refreshTokenState.longValue = now
+                    if (isForegroundOnLockScreen) {
+                        val now = System.nanoTime()
+                        if (KLockRuntimeCache.settings?.wakeAnimationEnabled == true) {
+                            wakeTokenState.longValue = now
+                        }
+                        refreshTokenState.longValue = now
+                    }
                 }
                 Intent.ACTION_SCREEN_OFF -> {
-                    // When pre-stage mode is ON, keep this activity warm while display stays OFF (turnScreenOn=false)
-                    // so the next wake appears instantaneously at 0ms.
                     val prestage = KLockRuntimeCache.settings?.prestageEnabled ?: true
                     if (!isPreviewMode && !prestage) {
                         finishNoAnim()
                     }
                 }
-                Intent.ACTION_USER_PRESENT -> if (!isPreviewMode) finishNoAnim()
+                Intent.ACTION_USER_PRESENT -> {
+                    if (!isPreviewMode) {
+                        hideKeepingWarmOrFinish()
+                    }
+                }
             }
         }
     }
@@ -54,7 +60,7 @@ class LockScreenActivity : ComponentActivity() {
         wakeTokenState.longValue = token
         refreshTokenState.longValue = if (token != 0L) token else System.nanoTime()
 
-        configureLockScreenWindow()
+        configureLockScreenWindow(showOnLock = true)
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
@@ -83,13 +89,26 @@ class LockScreenActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isForegroundOnLockScreen = true
         refreshTokenState.longValue = System.nanoTime()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Keep isForegroundOnLockScreen true if still attached to keyguard while display sleeps
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (km?.isKeyguardLocked != true) {
+            isForegroundOnLockScreen = false
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         isPreviewMode = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
+        configureLockScreenWindow(showOnLock = true)
+        isForegroundOnLockScreen = true
+
         val token = intent.getLongExtra(EXTRA_WAKE_TOKEN, 0L)
         if (token != 0L) {
             wakeTokenState.longValue = token
@@ -99,6 +118,7 @@ class LockScreenActivity : ComponentActivity() {
 
     override fun onDestroy() {
         isAlive = false
+        isForegroundOnLockScreen = false
         try {
             unregisterReceiver(wakeBroadcastReceiver)
         } catch (_: Exception) {
@@ -106,13 +126,17 @@ class LockScreenActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun configureLockScreenWindow() {
+    private fun configureLockScreenWindow(showOnLock: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
+            setShowWhenLocked(showOnLock)
             setTurnScreenOn(false)
         } else {
             @Suppress("DEPRECATION")
-            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            if (showOnLock) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            }
             @Suppress("DEPRECATION")
             window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
@@ -127,9 +151,10 @@ class LockScreenActivity : ComponentActivity() {
     }
 
     /**
-     * Immediately un-occludes the system keyguard without forcing the PIN/Pattern bouncer,
-     * so Xiaomi HyperOS / Android native under-display fingerprint (FOD) activates instantaneously
-     * right under the user's thumb.
+     * Immediately un-occludes the system keyguard without destroying the Activity/Compose tree
+     * (when prestageEnabled is ON), so:
+     * 1) Native Xiaomi HyperOS FOD lights up immediately under the user's thumb.
+     * 2) Next double-tap to sleep / wake brings the ALREADY WARM Activity to front in <16ms!
      */
     private fun handleFingerprintHandoff() {
         if (isPreviewMode) {
@@ -141,19 +166,13 @@ class LockScreenActivity : ComponentActivity() {
             km.requestDismissKeyguard(
                 this,
                 object : KeyguardManager.KeyguardDismissCallback() {
-                    override fun onDismissSucceeded() { finishNoAnim() }
-                    override fun onDismissError() { finishNoAnim() }
+                    override fun onDismissSucceeded() { hideKeepingWarmOrFinish() }
+                    override fun onDismissError() { hideKeepingWarmOrFinish() }
                 }
             )
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(false)
-        } else {
-            @Suppress("DEPRECATION")
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
-        }
-        finishNoAnim()
+        hideKeepingWarmOrFinish()
     }
 
     private fun handleDismissForAction() {
@@ -166,10 +185,22 @@ class LockScreenActivity : ComponentActivity() {
             km.requestDismissKeyguard(
                 this,
                 object : KeyguardManager.KeyguardDismissCallback() {
-                    override fun onDismissSucceeded() { finishNoAnim() }
-                    override fun onDismissError() { finishNoAnim() }
+                    override fun onDismissSucceeded() { hideKeepingWarmOrFinish() }
+                    override fun onDismissError() { hideKeepingWarmOrFinish() }
                 }
             )
+        } else {
+            hideKeepingWarmOrFinish()
+        }
+    }
+
+    private fun hideKeepingWarmOrFinish() {
+        isForegroundOnLockScreen = false
+        configureLockScreenWindow(showOnLock = false)
+        val prestage = KLockRuntimeCache.settings?.prestageEnabled ?: true
+        if (prestage) {
+            moveTaskToBack(true)
+            disableCloseAnim()
         } else {
             finishNoAnim()
         }
@@ -177,7 +208,12 @@ class LockScreenActivity : ComponentActivity() {
 
     private fun finishNoAnim() {
         isAlive = false
+        isForegroundOnLockScreen = false
         finish()
+        disableCloseAnim()
+    }
+
+    private fun disableCloseAnim() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
         } else {
@@ -189,6 +225,8 @@ class LockScreenActivity : ComponentActivity() {
     companion object {
         @Volatile
         var isAlive: Boolean = false
+        @Volatile
+        var isForegroundOnLockScreen: Boolean = false
         const val EXTRA_WAKE_TOKEN = "extra_wake_token"
         const val EXTRA_IS_PREVIEW = "extra_is_preview"
     }

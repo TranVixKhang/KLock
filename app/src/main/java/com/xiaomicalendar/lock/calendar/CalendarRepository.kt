@@ -338,7 +338,8 @@ class CalendarRepository(private val context: Context) {
         startMinute: Int,
         endHour: Int,
         endMinute: Int,
-        allDay: Boolean
+        allDay: Boolean,
+        triggerCloudSync: Boolean = true
     ): Long? {
         if (!hasWriteCalendarPermission()) return null
         val values = buildEventValues(
@@ -351,18 +352,22 @@ class CalendarRepository(private val context: Context) {
             startMinute = startMinute,
             endHour = endHour,
             endMinute = endMinute,
-            allDay = allDay
+            allDay = allDay,
+            isRecurring = false
         )
         return try {
             val uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
-            uri?.lastPathSegment?.toLongOrNull()
+            val id = uri?.lastPathSegment?.toLongOrNull()
+            if (id != null && triggerCloudSync) requestCloudSync()
+            id
         } catch (_: Exception) {
             null
         }
     }
 
     /**
-     * Updates an existing event directly in Android Calendar Provider (syncs automatically to Google Calendar).
+     * Updates an existing event directly in Android Calendar Provider (handles both single and recurring events)
+     * and triggers an immediate Google Calendar SyncAdapter push.
      */
     fun updateEvent(
         eventId: Long,
@@ -375,9 +380,11 @@ class CalendarRepository(private val context: Context) {
         startMinute: Int,
         endHour: Int,
         endMinute: Int,
-        allDay: Boolean
+        allDay: Boolean,
+        triggerCloudSync: Boolean = true
     ): Boolean {
         if (!hasWriteCalendarPermission()) return false
+        val isRecurring = isEventRecurring(eventId)
         val values = buildEventValues(
             calendarId = calendarId,
             title = title,
@@ -388,24 +395,52 @@ class CalendarRepository(private val context: Context) {
             startMinute = startMinute,
             endHour = endHour,
             endMinute = endMinute,
-            allDay = allDay
+            allDay = allDay,
+            isRecurring = isRecurring
         )
         return try {
             val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
-            context.contentResolver.update(uri, values, null, null) > 0
+            val updatedRows = context.contentResolver.update(uri, values, null, null)
+            if (updatedRows > 0 && triggerCloudSync) requestCloudSync()
+            updatedRows > 0
         } catch (_: Exception) {
             false
         }
     }
 
     /**
-     * Deletes an event directly from Android Calendar Provider (syncs automatically to Google Calendar).
+     * Deletes an event directly from Android Calendar Provider and triggers immediate Google Calendar sync.
      */
-    fun deleteEvent(eventId: Long): Boolean {
+    fun deleteEvent(eventId: Long, triggerCloudSync: Boolean = true): Boolean {
         if (!hasWriteCalendarPermission()) return false
         return try {
             val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
-            context.contentResolver.delete(uri, null, null) > 0
+            val deletedRows = context.contentResolver.delete(uri, null, null)
+            if (deletedRows > 0 && triggerCloudSync) requestCloudSync()
+            deletedRows > 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isEventRecurring(eventId: Long): Boolean {
+        return try {
+            val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+            context.contentResolver.query(
+                uri,
+                arrayOf(CalendarContract.Events.RRULE, CalendarContract.Events.RDATE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val rrule = cursor.getString(0)
+                    val rdate = cursor.getString(1)
+                    !rrule.isNullOrBlank() || !rdate.isNullOrBlank()
+                } else {
+                    false
+                }
+            } ?: false
         } catch (_: Exception) {
             false
         }
@@ -490,7 +525,8 @@ class CalendarRepository(private val context: Context) {
                         startMinute = s.startMinute,
                         endHour = s.endHour,
                         endMinute = s.endMinute,
-                        allDay = false
+                        allDay = false,
+                        triggerCloudSync = false
                     )
                     if (ok) updated++
                 }
@@ -519,7 +555,8 @@ class CalendarRepository(private val context: Context) {
                 startMinute = s.startMinute,
                 endHour = s.endHour,
                 endMinute = s.endMinute,
-                allDay = false
+                allDay = false,
+                triggerCloudSync = false
             )
             if (newId != null) added++
         }
@@ -528,7 +565,7 @@ class CalendarRepository(private val context: Context) {
         var deleted = 0
         for (ev in existingKlock) {
             if (ev.eventId !in matchedKlockIds) {
-                if (deleteEvent(ev.eventId)) deleted++
+                if (deleteEvent(ev.eventId, triggerCloudSync = false)) deleted++
             }
         }
 
@@ -552,7 +589,8 @@ class CalendarRepository(private val context: Context) {
         startMinute: Int,
         endHour: Int,
         endMinute: Int,
-        allDay: Boolean
+        allDay: Boolean,
+        isRecurring: Boolean
     ): ContentValues {
         val zone = ZoneId.systemDefault()
         val startMs: Long
@@ -576,7 +614,14 @@ class CalendarRepository(private val context: Context) {
             put(CalendarContract.Events.DESCRIPTION, description.trim())
             put(CalendarContract.Events.EVENT_LOCATION, location.trim())
             put(CalendarContract.Events.DTSTART, startMs)
-            put(CalendarContract.Events.DTEND, endMs)
+            if (isRecurring) {
+                val mins = ((endMs - startMs) / 60_000L).coerceAtLeast(15L)
+                put(CalendarContract.Events.DURATION, if (allDay) "P1D" else "PT${mins}M")
+                putNull(CalendarContract.Events.DTEND)
+            } else {
+                put(CalendarContract.Events.DTEND, endMs)
+                putNull(CalendarContract.Events.DURATION)
+            }
             put(CalendarContract.Events.ALL_DAY, if (allDay) 1 else 0)
             put(CalendarContract.Events.EVENT_TIMEZONE, tzId)
         }
