@@ -2,6 +2,7 @@ package com.xiaomicalendar.lock.calendar
 
 import android.Manifest
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
@@ -18,12 +19,14 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicLong
 
 data class DeviceCalendar(
     val id: Long,
     val displayName: String,
     val accountName: String,
-    val color: Int
+    val color: Int,
+    val isWritable: Boolean = false
 )
 
 data class CalendarEventItem(
@@ -54,25 +57,33 @@ class CalendarRepository(private val context: Context) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
             PackageManager.PERMISSION_GRANTED
 
+    fun hasWriteCalendarPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED
+
     /**
-     * Emits Unit immediately and whenever Android's Calendar Provider changes
-     * (including background Google Calendar sync updates).
+     * Emits a unique incrementing Long immediately and on EVERY Calendar Provider change
+     * (including Google Calendar background sync and in-app KLock edits).
+     * Using Long (not Unit!) ensures Jetpack Compose collectAsState always detects updates!
      */
-    fun observeCalendarChanges(): Flow<Unit> = callbackFlow {
-        trySend(Unit)
+    fun observeCalendarChanges(): Flow<Long> = callbackFlow {
+        val counter = AtomicLong(1L)
+        trySend(counter.get())
         if (!hasCalendarPermission()) {
             awaitClose { }
             return@callbackFlow
         }
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
-                trySend(Unit)
+                trySend(counter.incrementAndGet())
             }
         }
         val resolver = context.contentResolver
         try {
+            resolver.registerContentObserver(CalendarContract.CONTENT_URI, true, observer)
             resolver.registerContentObserver(CalendarContract.Events.CONTENT_URI, true, observer)
             resolver.registerContentObserver(CalendarContract.Instances.CONTENT_URI, true, observer)
+            resolver.registerContentObserver(CalendarContract.Calendars.CONTENT_URI, true, observer)
         } catch (_: SecurityException) {
             // Permission revoked mid-session
         }
@@ -89,7 +100,8 @@ class CalendarRepository(private val context: Context) {
             CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
             CalendarContract.Calendars.ACCOUNT_NAME,
             CalendarContract.Calendars.CALENDAR_COLOR,
-            CalendarContract.Calendars.VISIBLE
+            CalendarContract.Calendars.VISIBLE,
+            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL
         )
         val selection = "${CalendarContract.Calendars.VISIBLE} = 1"
         try {
@@ -104,13 +116,16 @@ class CalendarRepository(private val context: Context) {
                 val nameCol = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)
                 val accCol = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.ACCOUNT_NAME)
                 val colorCol = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_COLOR)
+                val accessCol = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL)
                 while (cursor.moveToNext()) {
+                    val access = cursor.getInt(accessCol)
                     result.add(
                         DeviceCalendar(
                             id = cursor.getLong(idCol),
                             displayName = cursor.getString(nameCol) ?: "Lịch",
                             accountName = cursor.getString(accCol) ?: "",
-                            color = cursor.getInt(colorCol)
+                            color = cursor.getInt(colorCol),
+                            isWritable = access >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR
                         )
                     )
                 }
@@ -121,17 +136,49 @@ class CalendarRepository(private val context: Context) {
         return result
     }
 
+    fun getWritableCalendars(): List<DeviceCalendar> =
+        getDeviceCalendars().filter { it.isWritable }
+
     fun getEventsForMonth(
         yearMonth: YearMonth,
         disabledCalendarIds: Set<String>
     ): Map<LocalDate, List<CalendarEventItem>> {
         if (!hasCalendarPermission()) return emptyMap()
-
         val zone = ZoneId.systemDefault()
-        // Query with a 1-day buffer on both sides so UTC all-day events are never clipped
         val rangeStart = yearMonth.atDay(1).minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val rangeEnd = yearMonth.atEndOfMonth().plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
+        return queryInstancesRange(
+            rangeStart = rangeStart,
+            rangeEnd = rangeEnd,
+            disabledCalendarIds = disabledCalendarIds,
+            dateFilter = { it.year == yearMonth.year && it.monthValue == yearMonth.monthValue }
+        )
+    }
 
+    fun getEventDatesForYear(
+        year: Int,
+        disabledCalendarIds: Set<String>
+    ): Map<LocalDate, List<Int>> {
+        if (!hasCalendarPermission()) return emptyMap()
+        val zone = ZoneId.systemDefault()
+        val rangeStart = LocalDate.of(year, 1, 1).minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val rangeEnd = LocalDate.of(year, 12, 31).plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
+        val events = queryInstancesRange(
+            rangeStart = rangeStart,
+            rangeEnd = rangeEnd,
+            disabledCalendarIds = disabledCalendarIds,
+            dateFilter = { it.year == year }
+        )
+        return events.mapValues { (_, list) -> list.map { it.color }.distinct().take(3) }
+    }
+
+    private fun queryInstancesRange(
+        rangeStart: Long,
+        rangeEnd: Long,
+        disabledCalendarIds: Set<String>,
+        dateFilter: (LocalDate) -> Boolean
+    ): Map<LocalDate, List<CalendarEventItem>> {
+        val zone = ZoneId.systemDefault()
         val calMap = getDeviceCalendars().associateBy { it.id }
 
         val uriBuilder = CalendarContract.Instances.CONTENT_URI.buildUpon()
@@ -181,7 +228,6 @@ class CalendarRepository(private val context: Context) {
                     val color = cursor.getInt(colorCol).takeIf { it != 0 } ?: 0xFF2563EB.toInt()
                     val calName = calMap[calId]?.displayName ?: "Google Calendar"
 
-                    // Android stores ALL_DAY boundaries at UTC midnight
                     val eventZone = if (allDay) ZoneOffset.UTC else zone
                     val startDate = Instant.ofEpochMilli(beginMs).atZone(eventZone).toLocalDate()
                     val rawEndDate = Instant.ofEpochMilli((endMs - 1).coerceAtLeast(beginMs))
@@ -193,7 +239,7 @@ class CalendarRepository(private val context: Context) {
                     val maxDays = 31
                     var count = 0
                     while (!d.isAfter(endDate) && count < maxDays) {
-                        if (d.year == yearMonth.year && d.monthValue == yearMonth.monthValue) {
+                        if (dateFilter(d)) {
                             grouped.getOrPut(d) { mutableListOf() }.add(
                                 CalendarEventItem(
                                     eventId = cursor.getLong(eventIdCol),
@@ -220,5 +266,131 @@ class CalendarRepository(private val context: Context) {
         }
 
         return grouped
+    }
+
+    /**
+     * Creates a new event directly in Android Calendar Provider (syncs automatically to Google Calendar).
+     */
+    fun insertEvent(
+        calendarId: Long,
+        title: String,
+        description: String,
+        location: String,
+        date: LocalDate,
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int,
+        allDay: Boolean
+    ): Long? {
+        if (!hasWriteCalendarPermission()) return null
+        val values = buildEventValues(
+            calendarId = calendarId,
+            title = title,
+            description = description,
+            location = location,
+            date = date,
+            startHour = startHour,
+            startMinute = startMinute,
+            endHour = endHour,
+            endMinute = endMinute,
+            allDay = allDay
+        )
+        return try {
+            val uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+            uri?.lastPathSegment?.toLongOrNull()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Updates an existing event directly in Android Calendar Provider (syncs automatically to Google Calendar).
+     */
+    fun updateEvent(
+        eventId: Long,
+        calendarId: Long,
+        title: String,
+        description: String,
+        location: String,
+        date: LocalDate,
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int,
+        allDay: Boolean
+    ): Boolean {
+        if (!hasWriteCalendarPermission()) return false
+        val values = buildEventValues(
+            calendarId = calendarId,
+            title = title,
+            description = description,
+            location = location,
+            date = date,
+            startHour = startHour,
+            startMinute = startMinute,
+            endHour = endHour,
+            endMinute = endMinute,
+            allDay = allDay
+        )
+        return try {
+            val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+            context.contentResolver.update(uri, values, null, null) > 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Deletes an event directly from Android Calendar Provider (syncs automatically to Google Calendar).
+     */
+    fun deleteEvent(eventId: Long): Boolean {
+        if (!hasWriteCalendarPermission()) return false
+        return try {
+            val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+            context.contentResolver.delete(uri, null, null) > 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun buildEventValues(
+        calendarId: Long,
+        title: String,
+        description: String,
+        location: String,
+        date: LocalDate,
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int,
+        allDay: Boolean
+    ): ContentValues {
+        val zone = ZoneId.systemDefault()
+        val startMs: Long
+        val endMs: Long
+        val tzId: String
+        if (allDay) {
+            startMs = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            endMs = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            tzId = "UTC"
+        } else {
+            val s = date.atTime(startHour.coerceIn(0, 23), startMinute.coerceIn(0, 59))
+            val rawE = date.atTime(endHour.coerceIn(0, 23), endMinute.coerceIn(0, 59))
+            val e = if (!rawE.isAfter(s)) s.plusHours(1) else rawE
+            startMs = s.atZone(zone).toInstant().toEpochMilli()
+            endMs = e.atZone(zone).toInstant().toEpochMilli()
+            tzId = zone.id
+        }
+        return ContentValues().apply {
+            put(CalendarContract.Events.CALENDAR_ID, calendarId)
+            put(CalendarContract.Events.TITLE, title.trim())
+            put(CalendarContract.Events.DESCRIPTION, description.trim())
+            put(CalendarContract.Events.EVENT_LOCATION, location.trim())
+            put(CalendarContract.Events.DTSTART, startMs)
+            put(CalendarContract.Events.DTEND, endMs)
+            put(CalendarContract.Events.ALL_DAY, if (allDay) 1 else 0)
+            put(CalendarContract.Events.EVENT_TIMEZONE, tzId)
+        }
     }
 }

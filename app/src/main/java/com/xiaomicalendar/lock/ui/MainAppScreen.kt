@@ -1,16 +1,22 @@
 package com.xiaomicalendar.lock.ui
 
 import android.Manifest
+import android.app.TimePickerDialog
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,17 +34,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -46,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,11 +82,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
+import com.xiaomicalendar.lock.calendar.CalendarEventItem
 import com.xiaomicalendar.lock.calendar.CalendarRepository
 import com.xiaomicalendar.lock.calendar.DeviceCalendar
 import com.xiaomicalendar.lock.data.AppSettings
@@ -80,23 +99,29 @@ import com.xiaomicalendar.lock.data.SettingsRepository
 import com.xiaomicalendar.lock.lockscreen.LockScreenService
 import com.xiaomicalendar.lock.lockscreen.XiaomiHyperOsHelper
 import com.xiaomicalendar.lock.lunar.VietnameseLunarCalendar
+import com.xiaomicalendar.lock.ui.theme.AuroraTokens
 import com.xiaomicalendar.lock.ui.theme.BuiltInWallpapers
 import com.xiaomicalendar.lock.ui.theme.CoolPalette
 import com.xiaomicalendar.lock.ui.theme.LocalAuroraTokens
 import com.xiaomicalendar.lock.ui.theme.NunitoRoundedFamily
+import com.xiaomicalendar.lock.widget.LunarCalendarWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 private enum class AuroraTab(val label: String, val header: String, val icon: ImageVector) {
     HOME("Hôm nay", "KLock Hôm Nay", Icons.Rounded.NightsStay),
-    LUNAR("Lịch Âm", "Lịch Âm Việt Nam", Icons.Rounded.CalendarMonth),
-    WALLPAPER("Hình nền", "Hình Nền & Vân Tay", Icons.Rounded.Image),
+    CALENDAR("Lịch", "Lịch & Đồng Bộ", Icons.Rounded.CalendarMonth),
+    WALLPAPER("Hình nền", "Hình Nền & Hiệu Ứng", Icons.Rounded.Image),
     SYSTEM("Hệ thống", "Cài Đặt Hệ Thống", Icons.Rounded.Tune)
 }
+
+private enum class CalendarViewMode { MONTH, YEAR }
 
 @Composable
 fun MainAppScreen(
@@ -110,13 +135,24 @@ fun MainAppScreen(
 
     var activeTab by remember { mutableStateOf(AuroraTab.HOME) }
     val today = remember { LocalDate.now() }
-    var lunarMonth by remember { mutableStateOf(YearMonth.from(today)) }
-    var selectedLunarDay by remember { mutableStateOf(today) }
+    var calViewMode by remember { mutableStateOf(CalendarViewMode.MONTH) }
+    var activeMonth by remember { mutableStateOf(YearMonth.from(today)) }
+    var activeYear by remember { mutableIntStateOf(today.year) }
+    var selectedDay by remember { mutableStateOf(today) }
+
     var deviceCalendars by remember { mutableStateOf<List<DeviceCalendar>>(emptyList()) }
+    var monthEvents by remember { mutableStateOf<Map<LocalDate, List<CalendarEventItem>>>(emptyMap()) }
+    var yearEventDots by remember { mutableStateOf<Map<LocalDate, List<Int>>>(emptyMap()) }
     var todayEventCount by remember { mutableIntStateOf(0) }
     var pickingSlot by remember { mutableIntStateOf(0) }
+    var localRefreshKey by remember { mutableIntStateOf(0) }
+
+    // Event Editor Dialog state
+    var showEventDialog by remember { mutableStateOf(false) }
+    var editingEvent by remember { mutableStateOf<CalendarEventItem?>(null) }
 
     var hasCalendarPerm by remember { mutableStateOf(calendarRepo.hasCalendarPermission()) }
+    var hasWriteCalendarPerm by remember { mutableStateOf(calendarRepo.hasWriteCalendarPermission()) }
     var hasOverlayPerm by remember { mutableStateOf(XiaomiHyperOsHelper.isOverlayPermissionGranted(context)) }
     var hasBatteryOptIgnored by remember { mutableStateOf(XiaomiHyperOsHelper.isBatteryOptimizationIgnored(context)) }
     var hasLocationPerm by remember {
@@ -131,12 +167,14 @@ fun MainAppScreen(
         val obs = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasCalendarPerm = calendarRepo.hasCalendarPermission()
+                hasWriteCalendarPerm = calendarRepo.hasWriteCalendarPermission()
                 hasOverlayPerm = XiaomiHyperOsHelper.isOverlayPermissionGranted(context)
                 hasBatteryOptIgnored = XiaomiHyperOsHelper.isBatteryOptimizationIgnored(context)
                 hasLocationPerm = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.ACCESS_COARSE_LOCATION
                 ) == PackageManager.PERMISSION_GRANTED
+                localRefreshKey++
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
@@ -147,7 +185,9 @@ fun MainAppScreen(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
         hasCalendarPerm = result[Manifest.permission.READ_CALENDAR] ?: calendarRepo.hasCalendarPermission()
+        hasWriteCalendarPerm = result[Manifest.permission.WRITE_CALENDAR] ?: calendarRepo.hasWriteCalendarPermission()
         hasLocationPerm = result[Manifest.permission.ACCESS_COARSE_LOCATION] ?: hasLocationPerm
+        localRefreshKey++
     }
 
     val photoPicker = rememberLauncherForActivityResult(
@@ -165,15 +205,32 @@ fun MainAppScreen(
         }
     }
 
-    LaunchedEffect(hasCalendarPerm, settings.disabledCalendarIds) {
+    // Real-time Calendar observer (syncs instantly whenever Google Calendar OR KLock changes!)
+    val calPulse by calendarRepo.observeCalendarChanges().collectAsState(initial = 0L)
+
+    LaunchedEffect(hasCalendarPerm, calPulse, localRefreshKey, settings.disabledCalendarIds, activeMonth) {
         if (hasCalendarPerm) {
             val loaded = withContext(Dispatchers.IO) {
                 val cals = calendarRepo.getDeviceCalendars()
-                val evs = calendarRepo.getEventsForMonth(YearMonth.from(today), settings.disabledCalendarIds)
-                cals to (evs[today]?.size ?: 0)
+                val mEvs = calendarRepo.getEventsForMonth(activeMonth, settings.disabledCalendarIds)
+                val tCount = if (activeMonth == YearMonth.from(today)) {
+                    mEvs[today]?.size ?: 0
+                } else {
+                    calendarRepo.getEventsForMonth(YearMonth.from(today), settings.disabledCalendarIds)[today]?.size ?: 0
+                }
+                Triple(cals, mEvs, tCount)
             }
             deviceCalendars = loaded.first
-            todayEventCount = loaded.second
+            monthEvents = loaded.second
+            todayEventCount = loaded.third
+        }
+    }
+
+    LaunchedEffect(hasCalendarPerm, calPulse, localRefreshKey, settings.disabledCalendarIds, activeYear, calViewMode) {
+        if (hasCalendarPerm && calViewMode == CalendarViewMode.YEAR) {
+            yearEventDots = withContext(Dispatchers.IO) {
+                calendarRepo.getEventDatesForYear(activeYear, settings.disabledCalendarIds)
+            }
         }
     }
 
@@ -222,20 +279,45 @@ fun MainAppScreen(
                         fontFamily = NunitoRoundedFamily
                     )
                 }
-                val readiness = listOf(hasCalendarPerm, hasOverlayPerm, settings.lockScreenEnabled).count { it }
-                Text(
-                    text = "Sẵn sàng ${(readiness * 100) / 3}%",
-                    color = Color(0xFFF4F7FF),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = NunitoRoundedFamily,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                        .clickable { activeTab = AuroraTab.SYSTEM }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                if (activeTab == AuroraTab.CALENDAR) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                            .clickable {
+                                if (!hasWriteCalendarPerm) {
+                                    permissionLauncher.launch(
+                                        arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                    )
+                                } else {
+                                    editingEvent = null
+                                    showEventDialog = true
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Thêm lịch", tint = Color.White, modifier = Modifier.size(15.dp))
+                        Text("Thêm lịch", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                    }
+                } else {
+                    val readiness = listOf(hasCalendarPerm, hasOverlayPerm, settings.lockScreenEnabled).count { it }
+                    Text(
+                        text = "Sẵn sàng ${(readiness * 100) / 3}%",
+                        color = Color(0xFFF4F7FF),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = NunitoRoundedFamily,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                            .clickable { activeTab = AuroraTab.SYSTEM }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
             }
 
             LazyColumn(
@@ -311,7 +393,7 @@ fun MainAppScreen(
                                             fontFamily = NunitoRoundedFamily
                                         )
                                         Text(
-                                            text = "$todayEventCount sự kiện Google Calendar · Loang màu tự động",
+                                            text = "$todayEventCount sự kiện hôm nay · Đồng bộ 2 chiều Google Calendar",
                                             color = tokens.muted,
                                             fontSize = 11.sp,
                                             fontFamily = NunitoRoundedFamily
@@ -326,7 +408,7 @@ fun MainAppScreen(
                                             .clickable {
                                                 LockScreenService.launchLockScreen(
                                                     context = context,
-                                                    triggerWakeAnim = true,
+                                                    triggerWakeAnim = settings.wakeAnimationEnabled,
                                                     isPreview = true
                                                 )
                                             },
@@ -343,7 +425,6 @@ fun MainAppScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .border(0.dp, Color.Transparent)
                                             .clickable { activeTab = AuroraTab.WALLPAPER }
                                             .padding(top = 4.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -363,7 +444,7 @@ fun MainAppScreen(
                         }
 
                         item {
-                            // 7-day Rhythm Card
+                            // 7-day Rhythm Card (tapping a day opens full calendar on that day)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -386,10 +467,20 @@ fun MainAppScreen(
                                     (0..6).forEach { i ->
                                         val d = startOfWeek.plusDays(i.toLong())
                                         val isToday = d == today
+                                        val hasEv = monthEvents[d].orEmpty().isNotEmpty()
                                         Column(
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    selectedDay = d
+                                                    activeMonth = YearMonth.from(d)
+                                                    calViewMode = CalendarViewMode.MONTH
+                                                    activeTab = AuroraTab.CALENDAR
+                                                }
+                                                .padding(vertical = 2.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            verticalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
                                             Text(labels[i], color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
                                             Box(
@@ -407,6 +498,12 @@ fun MainAppScreen(
                                                     fontFamily = NunitoRoundedFamily
                                                 )
                                             }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (hasEv) CoolPalette.Cobalt else Color.Transparent)
+                                            )
                                         }
                                     }
                                 }
@@ -414,14 +511,14 @@ fun MainAppScreen(
                         }
 
                         item {
-                            // Cobalt Badge Row
+                            // 1-Tap Pin Widget to Home Screen Card
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(22.dp))
                                     .background(tokens.cardBg)
                                     .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .clickable { activeTab = AuroraTab.LUNAR }
+                                    .clickable { requestPinLunarWidget(context) }
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -433,11 +530,11 @@ fun MainAppScreen(
                                         .background(Brush.linearGradient(listOf(Color(0xFF5C87FA), Color(0xFF3E6AE8)))),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                                    Icon(Icons.Rounded.Widgets, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Lịch Âm Việt Nam & Widget", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
-                                    Text("Xem Can Chi, ngày lễ VN và thêm widget màn chính", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
+                                    Text("Thêm Widget ra Màn Hình Chính", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                    Text("Bấm để ghim ngay Widget Lịch Âm Dương VN ra màn chính", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
                                 }
                                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CoolPalette.Cobalt)
                             }
@@ -455,7 +552,9 @@ fun MainAppScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { activeTab = AuroraTab.CALENDAR },
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
@@ -476,7 +575,7 @@ fun MainAppScreen(
                                 ) {
                                     Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = tokens.ink2, modifier = Modifier.size(20.dp))
                                     Column {
-                                        Text("Tránh vân tay", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
+                                        Text("Vùng tránh FOD", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
                                         Text("${settings.fodHeightDp} dp", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
                                     }
                                 }
@@ -484,93 +583,127 @@ fun MainAppScreen(
                         }
                     }
 
-                    AuroraTab.LUNAR -> {
+                    // ==================== TAB 2: FULL CALENDAR (MONTH + YEAR + 2-WAY GOOGLE SYNC) ====================
+                    AuroraTab.CALENDAR -> {
                         item {
-                            Column(
+                            // Mode Switcher: Month vs Full Year + Today Jump
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .background(tokens.cardStrongBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(tokens.cardBg)
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(20.dp))
+                                    .padding(5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        SmallNavPill("«", tokens) { lunarMonth = lunarMonth.minusYears(1) }
-                                        SmallNavPill("‹", tokens) { lunarMonth = lunarMonth.minusMonths(1) }
-                                    }
-                                    Text(
-                                        text = "Tháng ${lunarMonth.monthValue}, ${lunarMonth.year}",
-                                        color = tokens.ink,
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = NunitoRoundedFamily
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        SmallNavPill("›", tokens) { lunarMonth = lunarMonth.plusMonths(1) }
-                                        SmallNavPill("»", tokens) { lunarMonth = lunarMonth.plusYears(1) }
-                                    }
-                                }
-                                Row(modifier = Modifier.fillMaxWidth()) {
-                                    listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN").forEachIndexed { idx, w ->
+                                listOf(
+                                    CalendarViewMode.MONTH to "Xem Tháng",
+                                    CalendarViewMode.YEAR to "Xem Cả Năm"
+                                ).forEach { (mode, label) ->
+                                    val selected = calViewMode == mode
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(15.dp))
+                                            .background(if (selected) tokens.tabActiveBg else Color.Transparent)
+                                            .clickable {
+                                                calViewMode = mode
+                                                if (mode == CalendarViewMode.YEAR) activeYear = activeMonth.year
+                                            }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
                                         Text(
-                                            text = w,
-                                            modifier = Modifier.weight(1f),
-                                            textAlign = TextAlign.Center,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (idx == 6) Color(0xFFE11D48) else tokens.muted,
+                                            text = label,
+                                            color = if (selected) tokens.tabActiveFg else tokens.ink,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
                                             fontFamily = NunitoRoundedFamily
                                         )
                                     }
                                 }
-                                val cells = remember(lunarMonth) { buildMonthGrid(lunarMonth) }
-                                cells.chunked(7).forEach { week ->
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        week.forEachIndexed { colIdx, d ->
-                                            val inMonth = d.monthValue == lunarMonth.monthValue
-                                            val lunar = remember(d) { VietnameseLunarCalendar.convertSolarToLunar(d) }
-                                            val hol = remember(d, lunar) { VietnameseLunarCalendar.getVietnamHoliday(d, lunar) }
-                                            val isSel = d == selectedLunarDay
-                                            val isSpec = lunar.day == 1 || lunar.day == 15
-                                            Column(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(if (isSel) Color(0xFF14254A) else Color.Transparent)
-                                                    .alpha(if (inMonth) 1f else 0.30f)
-                                                    .clickable {
-                                                        selectedLunarDay = d
-                                                        lunarMonth = YearMonth.from(d)
-                                                    }
-                                                    .padding(vertical = 5.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally
-                                            ) {
-                                                Text(
-                                                    text = "${d.dayOfMonth}",
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontFamily = NunitoRoundedFamily,
-                                                    color = when {
-                                                        isSel -> Color.White
-                                                        hol != null || colIdx == 6 -> Color(0xFFE11D48)
-                                                        else -> tokens.ink
-                                                    }
-                                                )
-                                                Text(
-                                                    text = VietnameseLunarCalendar.formatCompactLunar(lunar),
-                                                    fontSize = 8.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontFamily = NunitoRoundedFamily,
-                                                    color = when {
-                                                        isSel -> Color(0xFFBFDBFE)
-                                                        isSpec -> Color(0xFFD97706)
-                                                        else -> tokens.muted
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(15.dp))
+                                        .background(tokens.subTile)
+                                        .clickable {
+                                            selectedDay = today
+                                            activeMonth = YearMonth.from(today)
+                                            activeYear = today.year
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Hôm nay",
+                                        color = CoolPalette.Cobalt,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = NunitoRoundedFamily
+                                    )
+                                }
+                            }
+                        }
+
+                        if (calViewMode == CalendarViewMode.YEAR) {
+                            // FULL 12-MONTH YEAR VIEW
+                            item {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(24.dp))
+                                        .background(tokens.cardStrongBg)
+                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        SmallNavPill("‹", tokens) { activeYear -= 1 }
+                                        val yearCc = VietnameseLunarCalendar.getCanChi(
+                                            VietnameseLunarCalendar.convertSolarToLunar(15, 6, activeYear)
+                                        ).year
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                text = "Năm $activeYear",
+                                                color = tokens.ink,
+                                                fontSize = 17.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontFamily = NunitoRoundedFamily
+                                            )
+                                            Text(
+                                                text = "Âm lịch $yearCc · Chạm tháng để mở chi tiết",
+                                                color = tokens.muted,
+                                                fontSize = 10.sp,
+                                                fontFamily = NunitoRoundedFamily
+                                            )
+                                        }
+                                        SmallNavPill("›", tokens) { activeYear += 1 }
+                                    }
+
+                                    // 4 rows x 3 columns = 12 months
+                                    (0..3).forEach { rowIdx ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            (1..3).forEach { colIdx ->
+                                                val m = rowIdx * 3 + colIdx
+                                                val ym = YearMonth.of(activeYear, m)
+                                                MiniYearMonthCard(
+                                                    yearMonth = ym,
+                                                    today = today,
+                                                    eventDots = yearEventDots,
+                                                    tokens = tokens,
+                                                    modifier = Modifier.weight(1f),
+                                                    onClick = {
+                                                        activeMonth = ym
+                                                        selectedDay = if (ym == YearMonth.from(today)) today else ym.atDay(1)
+                                                        calViewMode = CalendarViewMode.MONTH
                                                     }
                                                 )
                                             }
@@ -578,63 +711,325 @@ fun MainAppScreen(
                                     }
                                 }
                             }
-                        }
-
-                        item {
-                            val lunar = remember(selectedLunarDay) { VietnameseLunarCalendar.convertSolarToLunar(selectedLunarDay) }
-                            val cc = remember(lunar) { VietnameseLunarCalendar.getCanChi(lunar) }
-                            val hol = remember(selectedLunarDay, lunar) { VietnameseLunarCalendar.getVietnamHoliday(selectedLunarDay, lunar) }
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("CHI TIẾT CAN CHI & LỄ VN", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = tokens.muted, fontFamily = NunitoRoundedFamily)
-                                    if (hol != null) {
+                        } else {
+                            // FULL MONTH VIEW WITH GOOGLE CALENDAR DOTS + LUNAR DATES
+                            item {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(24.dp))
+                                        .background(tokens.cardStrongBg)
+                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            SmallNavPill("«", tokens) { activeMonth = activeMonth.minusYears(1) }
+                                            SmallNavPill("‹", tokens) { activeMonth = activeMonth.minusMonths(1) }
+                                        }
                                         Text(
-                                            text = hol,
-                                            fontSize = 10.sp,
+                                            text = "Tháng ${activeMonth.monthValue}, ${activeMonth.year}",
+                                            color = tokens.ink,
+                                            fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFE11D48),
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(Color(0x26E11D48))
-                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                            fontFamily = NunitoRoundedFamily,
+                                            modifier = Modifier.clickable {
+                                                activeYear = activeMonth.year
+                                                calViewMode = CalendarViewMode.YEAR
+                                            }
                                         )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            SmallNavPill("›", tokens) { activeMonth = activeMonth.plusMonths(1) }
+                                            SmallNavPill("»", tokens) { activeMonth = activeMonth.plusYears(1) }
+                                        }
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth()) {
+                                        listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN").forEachIndexed { idx, w ->
+                                            Text(
+                                                text = w,
+                                                modifier = Modifier.weight(1f),
+                                                textAlign = TextAlign.Center,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (idx == 6) Color(0xFFE11D48) else tokens.muted,
+                                                fontFamily = NunitoRoundedFamily
+                                            )
+                                        }
+                                    }
+                                    val cells = remember(activeMonth) { buildMonthGrid(activeMonth) }
+                                    cells.chunked(7).forEach { week ->
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            week.forEachIndexed { colIdx, d ->
+                                                val inMonth = d.monthValue == activeMonth.monthValue
+                                                val lunar = remember(d) { VietnameseLunarCalendar.convertSolarToLunar(d) }
+                                                val hol = remember(d, lunar) { VietnameseLunarCalendar.getVietnamHoliday(d, lunar) }
+                                                val isSel = d == selectedDay
+                                                val isToday = d == today
+                                                val isSpec = lunar.day == 1 || lunar.day == 15
+                                                val evs = if (inMonth) monthEvents[d].orEmpty() else emptyList()
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(
+                                                            when {
+                                                                isSel -> Color(0xFF14254A)
+                                                                isToday -> CoolPalette.Cobalt.copy(alpha = 0.16f)
+                                                                else -> Color.Transparent
+                                                            }
+                                                        )
+                                                        .alpha(if (inMonth) 1f else 0.28f)
+                                                        .clickable {
+                                                            selectedDay = d
+                                                            activeMonth = YearMonth.from(d)
+                                                        }
+                                                        .padding(vertical = 4.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "${d.dayOfMonth}",
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFamily = NunitoRoundedFamily,
+                                                        color = when {
+                                                            isSel -> Color.White
+                                                            hol != null || colIdx == 6 -> Color(0xFFE11D48)
+                                                            else -> tokens.ink
+                                                        }
+                                                    )
+                                                    Text(
+                                                        text = VietnameseLunarCalendar.formatCompactLunar(lunar),
+                                                        fontSize = 8.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontFamily = NunitoRoundedFamily,
+                                                        color = when {
+                                                            isSel -> Color(0xFFBFDBFE)
+                                                            isSpec -> Color(0xFFD97706)
+                                                            else -> tokens.muted
+                                                        }
+                                                    )
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                        modifier = Modifier.height(5.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        evs.take(3).forEach { ev ->
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(4.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(if (isSel) Color(0xFF93C5FD) else Color(ev.color))
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column {
+                            }
+
+                            // SELECTED DAY: LUNAR + GOOGLE CALENDAR EVENTS + ADD/EDIT/DELETE
+                            item {
+                                val lunar = remember(selectedDay) { VietnameseLunarCalendar.convertSolarToLunar(selectedDay) }
+                                val cc = remember(lunar) { VietnameseLunarCalendar.getCanChi(lunar) }
+                                val hol = remember(selectedDay, lunar) { VietnameseLunarCalendar.getVietnamHoliday(selectedDay, lunar) }
+                                val dayEvents = monthEvents[selectedDay].orEmpty()
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(tokens.cardBg)
+                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${VietnameseLunarCalendar.vietnameseWeekday(selectedDay.dayOfWeek.value)}, ${selectedDay.dayOfMonth}/${selectedDay.monthValue}/${selectedDay.year}",
+                                                fontSize = 15.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = tokens.ink,
+                                                fontFamily = NunitoRoundedFamily
+                                            )
+                                            Text(
+                                                text = "Âm lịch ${lunar.day}/${lunar.month}${if (lunar.isLeap) " Nhuận" else ""} · Ngày ${cc.day}",
+                                                fontSize = 11.5.sp,
+                                                color = tokens.ink2,
+                                                fontFamily = NunitoRoundedFamily
+                                            )
+                                        }
+                                        if (hol != null) {
+                                            Text(
+                                                text = hol,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFE11D48),
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(Color(0x26E11D48))
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        CanChiTile("Năm", cc.year, tokens, Modifier.weight(1f))
+                                        CanChiTile("Tháng", cc.month, tokens, Modifier.weight(1f))
+                                        CanChiTile("Ngày", cc.day, tokens, Modifier.weight(1f))
+                                    }
+
+                                    // Events Header + Add Button
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Text(
-                                            text = "${VietnameseLunarCalendar.vietnameseWeekday(selectedLunarDay.dayOfWeek.value)}, ${selectedLunarDay.dayOfMonth}/${selectedLunarDay.monthValue}/${selectedLunarDay.year}",
-                                            fontSize = 15.5.sp,
+                                            text = "Sự kiện Google Calendar (${dayEvents.size})",
+                                            fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = tokens.ink,
                                             fontFamily = NunitoRoundedFamily
                                         )
-                                        Text(
-                                            text = "Ngày ${lunar.day} Tháng ${lunar.month}${if (lunar.isLeap) " (Nhuận)" else ""} Âm lịch",
-                                            fontSize = 12.sp,
-                                            color = tokens.ink2,
-                                            fontFamily = NunitoRoundedFamily
-                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(tokens.btnBg)
+                                                .clickable {
+                                                    if (!hasWriteCalendarPerm) {
+                                                        permissionLauncher.launch(
+                                                            arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                                        )
+                                                    } else {
+                                                        editingEvent = null
+                                                        showEventDialog = true
+                                                    }
+                                                }
+                                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, tint = tokens.btnFg, modifier = Modifier.size(13.dp))
+                                            Text("Thêm mới", color = tokens.btnFg, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                        }
                                     }
-                                    MoonOrb(lunarDay = lunar.day, sizeDp = 32)
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    CanChiTile("Năm", cc.year, tokens, Modifier.weight(1f))
-                                    CanChiTile("Tháng", cc.month, tokens, Modifier.weight(1f))
-                                    CanChiTile("Ngày", cc.day, tokens, Modifier.weight(1f))
+
+                                    if (!hasCalendarPerm) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(tokens.subTile)
+                                                .clickable {
+                                                    permissionLauncher.launch(
+                                                        arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                                    )
+                                                }
+                                                .padding(12.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("Cấp quyền Đọc & Ghi Calendar để đồng bộ 2 chiều", color = CoolPalette.Cobalt, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                        }
+                                    } else if (dayEvents.isEmpty()) {
+                                        Text(
+                                            text = "Chưa có sự kiện nào trong ngày này. Bấm \"+ Thêm mới\" để tạo và tự đồng bộ lên Google Calendar.",
+                                            color = tokens.muted,
+                                            fontSize = 11.sp,
+                                            fontFamily = NunitoRoundedFamily,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(tokens.subTile)
+                                                .padding(12.dp)
+                                        )
+                                    } else {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            dayEvents.forEach { ev ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .background(tokens.subTile)
+                                                        .clickable {
+                                                            if (!hasWriteCalendarPerm) {
+                                                                permissionLauncher.launch(
+                                                                    arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                                                )
+                                                            } else {
+                                                                editingEvent = ev
+                                                                showEventDialog = true
+                                                            }
+                                                        }
+                                                        .padding(12.dp),
+                                                    verticalAlignment = Alignment.Top,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .padding(top = 5.dp)
+                                                            .size(10.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(ev.color))
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                text = ev.title,
+                                                                color = tokens.ink,
+                                                                fontSize = 13.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontFamily = NunitoRoundedFamily,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            Text(
+                                                                text = ev.formattedTimeRange(),
+                                                                color = CoolPalette.Cobalt,
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontFamily = NunitoRoundedFamily
+                                                            )
+                                                        }
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                            Text(ev.calendarName, color = tokens.muted, fontSize = 10.sp, fontFamily = NunitoRoundedFamily)
+                                                            if (ev.location.isNotBlank()) {
+                                                                Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = tokens.muted, modifier = Modifier.size(11.dp))
+                                                                Text(ev.location, color = tokens.muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = NunitoRoundedFamily)
+                                                            }
+                                                        }
+                                                        if (ev.description.isNotBlank()) {
+                                                            Text(ev.description, color = tokens.ink2, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, fontFamily = NunitoRoundedFamily)
+                                                        }
+                                                    }
+                                                    Icon(Icons.Rounded.Edit, contentDescription = "Sửa", tint = tokens.muted, modifier = Modifier.size(15.dp))
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
+                    // ==================== TAB 3: WALLPAPER, WAKE ANIMATION TOGGLE & FOD ====================
                     AuroraTab.WALLPAPER -> {
                         item {
                             Column(
@@ -648,7 +1043,7 @@ fun MainAppScreen(
                             ) {
                                 Column {
                                     Text("Bộ 3 ảnh nền vuốt trên màn chờ", color = tokens.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
-                                    Text("Vuốt ngang trên ảnh nền để đổi · Màu tự loang xuống kính lịch", color = tokens.muted, fontSize = 11.sp, fontFamily = NunitoRoundedFamily)
+                                    Text("Vuốt ngang trên ảnh nền để đổi · Ghi nhớ đúng ảnh đang chọn", color = tokens.muted, fontSize = 11.sp, fontFamily = NunitoRoundedFamily)
                                 }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     repeat(3) { idx ->
@@ -715,6 +1110,31 @@ fun MainAppScreen(
                             }
                         }
 
+                        // WAKE ANIMATION TOGGLE (User Request #1!)
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(tokens.cardBg)
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Hiệu ứng trượt ảnh khi mở màn hình", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                    Text("Bật hoặc tắt animation trượt hình nền xuống khi đánh thức máy", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
+                                }
+                                Switch(
+                                    checked = settings.wakeAnimationEnabled,
+                                    onCheckedChange = { enabled ->
+                                        scope.launch { settingsRepository.setWakeAnimationEnabled(enabled) }
+                                    }
+                                )
+                            }
+                        }
+
                         item {
                             Column(
                                 modifier = Modifier
@@ -753,9 +1173,9 @@ fun MainAppScreen(
                         }
                     }
 
+                    // ==================== TAB 4: SYSTEM ====================
                     AuroraTab.SYSTEM -> {
                         item {
-                            // Light / Dark / System Mode strictly for In-App UI
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -799,7 +1219,6 @@ fun MainAppScreen(
                         }
 
                         item {
-                            // Lock Screen service switch
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -828,7 +1247,6 @@ fun MainAppScreen(
                         }
 
                         item {
-                            // Permissions & HyperOS Shortcuts
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -839,9 +1257,10 @@ fun MainAppScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text("Quyền hệ thống & Xiaomi HyperOS", color = tokens.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
-                                PermissionRow("Đọc Google Calendar", hasCalendarPerm, tokens) {
+                                PermissionRow("Đọc & Ghi Google Calendar", hasCalendarPerm && hasWriteCalendarPerm, tokens) {
                                     val perms = buildList {
                                         add(Manifest.permission.READ_CALENDAR)
+                                        add(Manifest.permission.WRITE_CALENDAR)
                                         add(Manifest.permission.ACCESS_COARSE_LOCATION)
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                             add(Manifest.permission.POST_NOTIFICATIONS)
@@ -870,7 +1289,6 @@ fun MainAppScreen(
                         }
 
                         item {
-                            // Weather city selector
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1000,10 +1418,407 @@ fun MainAppScreen(
             }
         }
     }
+
+    // ==================== ADD / EDIT GOOGLE CALENDAR EVENT DIALOG ====================
+    if (showEventDialog) {
+        val writableCals = remember(deviceCalendars) { deviceCalendars.filter { it.isWritable } }
+        EventEditorDialog(
+            tokens = tokens,
+            initialDate = selectedDay,
+            existingEvent = editingEvent,
+            writableCalendars = writableCals,
+            onDismiss = { showEventDialog = false },
+            onSave = { calId, title, desc, loc, date, sh, sm, eh, em, allDay ->
+                scope.launch(Dispatchers.IO) {
+                    val ok = if (editingEvent == null) {
+                        calendarRepo.insertEvent(calId, title, desc, loc, date, sh, sm, eh, em, allDay) != null
+                    } else {
+                        calendarRepo.updateEvent(editingEvent!!.eventId, calId, title, desc, loc, date, sh, sm, eh, em, allDay)
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (ok) {
+                            selectedDay = date
+                            activeMonth = YearMonth.from(date)
+                            localRefreshKey++
+                            showEventDialog = false
+                            Toast.makeText(context, "Đã đồng bộ lên Google Calendar", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Không thể lưu sự kiện — kiểm tra quyền Ghi Calendar", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            },
+            onDelete = { evId ->
+                scope.launch(Dispatchers.IO) {
+                    val ok = calendarRepo.deleteEvent(evId)
+                    withContext(Dispatchers.Main) {
+                        if (ok) {
+                            localRefreshKey++
+                            showEventDialog = false
+                            Toast.makeText(context, "Đã xóa khỏi Google Calendar", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun SmallNavPill(label: String, tokens: com.xiaomicalendar.lock.ui.theme.AuroraTokens, onClick: () -> Unit) {
+private fun MiniYearMonthCard(
+    yearMonth: YearMonth,
+    today: LocalDate,
+    eventDots: Map<LocalDate, List<Int>>,
+    tokens: AuroraTokens,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val cells = remember(yearMonth) { buildMonthGrid(yearMonth) }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(tokens.subTile)
+            .clickable { onClick() }
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = "Tháng ${yearMonth.monthValue}",
+            color = if (yearMonth == YearMonth.from(today)) CoolPalette.Cobalt else tokens.ink,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            fontFamily = NunitoRoundedFamily
+        )
+        cells.chunked(7).forEach { week ->
+            Row(modifier = Modifier.fillMaxWidth()) {
+                week.forEachIndexed { colIdx, d ->
+                    val inMonth = d.monthValue == yearMonth.monthValue
+                    val isToday = d == today
+                    val hasEv = inMonth && !eventDots[d].isNullOrEmpty()
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(13.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (inMonth) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isToday -> CoolPalette.Cobalt
+                                            hasEv -> CoolPalette.Cobalt.copy(alpha = 0.22f)
+                                            else -> Color.Transparent
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${d.dayOfMonth}",
+                                    fontSize = 7.sp,
+                                    lineHeight = 8.sp,
+                                    fontWeight = if (isToday || hasEv) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = when {
+                                        isToday -> Color.White
+                                        colIdx == 6 -> Color(0xFFE11D48)
+                                        else -> tokens.ink
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventEditorDialog(
+    tokens: AuroraTokens,
+    initialDate: LocalDate,
+    existingEvent: CalendarEventItem?,
+    writableCalendars: List<DeviceCalendar>,
+    onDismiss: () -> Unit,
+    onSave: (Long, String, String, String, LocalDate, Int, Int, Int, Int, Boolean) -> Unit,
+    onDelete: (Long) -> Unit
+) {
+    val context = LocalContext.current
+    val zone = ZoneId.systemDefault()
+    val initStart = existingEvent?.let { Instant.ofEpochMilli(it.startMillis).atZone(zone).toLocalTime() }
+    val initEnd = existingEvent?.let { Instant.ofEpochMilli(it.endMillis).atZone(zone).toLocalTime() }
+
+    var title by remember { mutableStateOf(existingEvent?.title ?: "") }
+    var location by remember { mutableStateOf(existingEvent?.location ?: "") }
+    var description by remember { mutableStateOf(existingEvent?.description ?: "") }
+    var date by remember { mutableStateOf(existingEvent?.date ?: initialDate) }
+    var allDay by remember { mutableStateOf(existingEvent?.allDay ?: false) }
+    var startH by remember { mutableIntStateOf(initStart?.hour ?: 9) }
+    var startM by remember { mutableIntStateOf(initStart?.minute ?: 0) }
+    var endH by remember { mutableIntStateOf(initEnd?.hour ?: 10) }
+    var endM by remember { mutableIntStateOf(initEnd?.minute ?: 0) }
+    var selectedCalId by remember {
+        mutableStateOf(
+            existingEvent?.calendarId ?: writableCalendars.firstOrNull()?.id ?: -1L
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(if (tokens.isDark) Color(0xFF14213D) else Color(0xFFF6F9FF))
+                .border(1.dp, tokens.cardBorder, RoundedCornerShape(26.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (existingEvent == null) "Thêm lịch mới" else "Chỉnh sửa sự kiện",
+                    color = tokens.ink,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = NunitoRoundedFamily
+                )
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(tokens.subTile)
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Đóng", tint = tokens.ink, modifier = Modifier.size(16.dp))
+                }
+            }
+
+            if (writableCalendars.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    writableCalendars.forEach { cal ->
+                        val active = cal.id == selectedCalId
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) tokens.tabActiveBg else tokens.subTile)
+                                .clickable { selectedCalId = cal.id }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(cal.color)))
+                            Text(
+                                text = cal.displayName,
+                                color = if (active) tokens.tabActiveFg else tokens.ink,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = NunitoRoundedFamily
+                            )
+                        }
+                    }
+                }
+            }
+
+            val fieldColors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = tokens.ink,
+                unfocusedTextColor = tokens.ink,
+                focusedBorderColor = CoolPalette.Cobalt,
+                unfocusedBorderColor = tokens.line,
+                focusedLabelColor = CoolPalette.Cobalt,
+                unfocusedLabelColor = tokens.muted
+            )
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Tiêu đề sự kiện", fontFamily = NunitoRoundedFamily) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Date Stepper + All-Day switch
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tokens.subTile)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallNavPill("‹", tokens) { date = date.minusDays(1) }
+                    Text(
+                        text = "${date.dayOfMonth}/${date.monthValue}/${date.year}",
+                        color = tokens.ink,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = NunitoRoundedFamily
+                    )
+                    SmallNavPill("›", tokens) { date = date.plusDays(1) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Cả ngày", color = tokens.ink2, fontSize = 11.sp, fontFamily = NunitoRoundedFamily)
+                    Switch(checked = allDay, onCheckedChange = { allDay = it })
+                }
+            }
+
+            if (!allDay) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tokens.subTile)
+                            .clickable {
+                                TimePickerDialog(context, { _, h, m ->
+                                    startH = h; startM = m
+                                    if (endH < h || (endH == h && endM <= m)) {
+                                        endH = (h + 1).coerceAtMost(23)
+                                        endM = m
+                                    }
+                                }, startH, startM, true).show()
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Bắt đầu: ${String.format("%02d:%02d", startH, startM)}",
+                            color = tokens.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = NunitoRoundedFamily
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tokens.subTile)
+                            .clickable {
+                                TimePickerDialog(context, { _, h, m ->
+                                    endH = h; endM = m
+                                }, endH, endM, true).show()
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Kết thúc: ${String.format("%02d:%02d", endH, endM)}",
+                            color = tokens.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = NunitoRoundedFamily
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = location,
+                onValueChange = { location = it },
+                label = { Text("Địa điểm (tùy chọn)", fontFamily = NunitoRoundedFamily) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text("Ghi chú (tùy chọn)", fontFamily = NunitoRoundedFamily) },
+                maxLines = 2,
+                shape = RoundedCornerShape(14.dp),
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (existingEvent != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0x22E11D48))
+                            .clickable { onDelete(existingEvent.eventId) }
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = Color(0xFFE11D48), modifier = Modifier.size(18.dp))
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(tokens.btnBg)
+                        .clickable {
+                            if (title.isBlank()) {
+                                Toast.makeText(context, "Vui lòng nhập tiêu đề sự kiện", Toast.LENGTH_SHORT).show()
+                                return@clickable
+                            }
+                            if (selectedCalId < 0L) {
+                                Toast.makeText(context, "Chưa tìm thấy tài khoản Google Calendar có quyền ghi", Toast.LENGTH_SHORT).show()
+                                return@clickable
+                            }
+                            onSave(selectedCalId, title, description, location, date, startH, startM, endH, endM, allDay)
+                        }
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (existingEvent == null) "Lưu & Đồng bộ Calendar" else "Cập nhật sự kiện",
+                        color = tokens.btnFg,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = NunitoRoundedFamily
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun requestPinLunarWidget(context: Context) {
+    val manager = AppWidgetManager.getInstance(context)
+    val provider = ComponentName(context, LunarCalendarWidgetProvider::class.java)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported) {
+        val ok = manager.requestPinAppWidget(provider, null, null)
+        if (!ok) {
+            Toast.makeText(
+                context,
+                "Giữ trống màn hình chính → Tiện ích → Tiện ích Android → KLock",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    } else {
+        Toast.makeText(
+            context,
+            "Giữ trống màn hình chính → Tiện ích → Tiện ích Android → KLock",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+}
+
+@Composable
+private fun SmallNavPill(label: String, tokens: AuroraTokens, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(28.dp)
@@ -1017,7 +1832,7 @@ private fun SmallNavPill(label: String, tokens: com.xiaomicalendar.lock.ui.theme
 }
 
 @Composable
-private fun CanChiTile(label: String, value: String, tokens: com.xiaomicalendar.lock.ui.theme.AuroraTokens, modifier: Modifier = Modifier) {
+private fun CanChiTile(label: String, value: String, tokens: AuroraTokens, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
@@ -1031,7 +1846,7 @@ private fun CanChiTile(label: String, value: String, tokens: com.xiaomicalendar.
 }
 
 @Composable
-private fun PermissionRow(label: String, granted: Boolean, tokens: com.xiaomicalendar.lock.ui.theme.AuroraTokens, onClick: () -> Unit) {
+private fun PermissionRow(label: String, granted: Boolean, tokens: AuroraTokens, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1058,7 +1873,7 @@ private fun PermissionRow(label: String, granted: Boolean, tokens: com.xiaomical
 }
 
 @Composable
-private fun SmallActionButton(label: String, tokens: com.xiaomicalendar.lock.ui.theme.AuroraTokens, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun SmallActionButton(label: String, tokens: AuroraTokens, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))

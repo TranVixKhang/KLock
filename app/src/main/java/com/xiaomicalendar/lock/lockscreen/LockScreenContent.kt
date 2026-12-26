@@ -20,7 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -50,7 +49,6 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Refresh
@@ -66,18 +64,18 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -92,7 +90,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -111,6 +108,8 @@ import com.xiaomicalendar.lock.ui.theme.CoolPalette
 import com.xiaomicalendar.lock.ui.theme.NunitoRoundedFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -130,17 +129,52 @@ private data class BleedColors(
 @Composable
 fun LockScreenContent(
     wakeToken: Long,
+    refreshToken: Long,
     isPreview: Boolean,
-    onReplayWake: () -> Unit,
-    onUnlockRequested: () -> Unit
+    onFingerprintHandoff: () -> Unit,
+    onDismissForAction: () -> Unit
+) {
+    val context = LocalContext.current
+    val settingsRepo = remember { SettingsRepository(context) }
+    // Wait for real persisted DataStore settings before initializing HorizontalPager
+    // so selected wallpaper slot #3 NEVER jumps back to #1!
+    val loadedSettings by settingsRepo.settingsFlow.collectAsState(initial = null)
+
+    if (loadedSettings == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF1D2F26))
+        )
+        return
+    }
+
+    LockScreenBody(
+        settings = loadedSettings!!,
+        settingsRepo = settingsRepo,
+        wakeToken = wakeToken,
+        refreshToken = refreshToken,
+        isPreview = isPreview,
+        onFingerprintHandoff = onFingerprintHandoff,
+        onDismissForAction = onDismissForAction
+    )
+}
+
+@Composable
+private fun LockScreenBody(
+    settings: AppSettings,
+    settingsRepo: SettingsRepository,
+    wakeToken: Long,
+    refreshToken: Long,
+    isPreview: Boolean,
+    onFingerprintHandoff: () -> Unit,
+    onDismissForAction: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val settingsRepo = remember { SettingsRepository(context) }
     val calendarRepo = remember { CalendarRepository(context) }
-    val settings by settingsRepo.settingsFlow.collectAsState(initial = AppSettings())
 
-    val today = remember { LocalDate.now() }
+    val today = remember(refreshToken) { LocalDate.now() }
     val currentMonth = remember(today) { YearMonth.from(today) }
     var nowTime by remember { mutableStateOf(LocalTime.now()) }
     var battery by remember { mutableStateOf(DeviceInfoHelper.getBatterySnapshot(context)) }
@@ -161,24 +195,37 @@ fun LockScreenContent(
     var eventsMap by remember { mutableStateOf<Map<LocalDate, List<CalendarEventItem>>>(emptyMap()) }
     var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
     var activeWidgetSheet by remember { mutableStateOf<LockWidgetSheet?>(null) }
-    var unlockDragY by remember { mutableFloatStateOf(0f) }
+    var manualSyncPulse by remember { mutableIntStateOf(0) }
 
-    // 3-slot swipeable wallpaper pager
+    // 3-slot swipeable wallpaper pager — initialized directly to real persisted activeSlotIndex!
     val pagerState = rememberPagerState(
         initialPage = settings.activeSlotIndex.coerceIn(0, 2),
         pageCount = { 3 }
     )
-    var userSyncedPager by remember { mutableStateOf(false) }
+    var lastPersistedSlot by remember { mutableIntStateOf(settings.activeSlotIndex.coerceIn(0, 2)) }
+
+    // Sync external changes (e.g. user changed slot #3 inside KLock app)
     LaunchedEffect(settings.activeSlotIndex) {
-        if (!userSyncedPager) {
-            pagerState.scrollToPage(settings.activeSlotIndex.coerceIn(0, 2))
-            userSyncedPager = true
+        val target = settings.activeSlotIndex.coerceIn(0, 2)
+        if (target != lastPersistedSlot) {
+            lastPersistedSlot = target
+            if (pagerState.currentPage != target) {
+                pagerState.scrollToPage(target)
+            }
         }
     }
-    LaunchedEffect(pagerState.currentPage) {
-        if (userSyncedPager && pagerState.currentPage != settings.activeSlotIndex) {
-            settingsRepo.setActiveSlotIndex(pagerState.currentPage)
-        }
+
+    // Persist only genuine user swipes on lock screen
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { settled ->
+                if (settled != lastPersistedSlot) {
+                    lastPersistedSlot = settled
+                    settingsRepo.setActiveSlotIndex(settled)
+                }
+            }
     }
 
     // Dynamic color bleed extraction from active wallpaper slot (supports custom photos!)
@@ -197,24 +244,29 @@ fun LockScreenContent(
         }
     }
 
-    // Wake slide-down entrance animation
-    val topSlideProgress = remember { Animatable(0f) }
-    val calRiseProgress = remember { Animatable(0f) }
-    LaunchedEffect(wakeToken) {
-        topSlideProgress.snapTo(0f)
-        calRiseProgress.snapTo(0f)
-        launch {
-            topSlideProgress.animateTo(
-                1f,
-                tween(settings.wakeAnimDurationMs, easing = CubicBezierEasing(0.16f, 0.92f, 0.26f, 1f))
-            )
-        }
-        launch {
-            delay(110)
-            calRiseProgress.animateTo(
-                1f,
-                tween((settings.wakeAnimDurationMs * 0.8f).roundToInt(), easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
-            )
+    // Wake slide-down entrance animation (respects user toggle wakeAnimationEnabled!)
+    val topSlideProgress = remember { Animatable(if (settings.wakeAnimationEnabled) 0f else 1f) }
+    val calRiseProgress = remember { Animatable(if (settings.wakeAnimationEnabled) 0f else 1f) }
+    LaunchedEffect(wakeToken, settings.wakeAnimationEnabled) {
+        if (!settings.wakeAnimationEnabled) {
+            topSlideProgress.snapTo(1f)
+            calRiseProgress.snapTo(1f)
+        } else {
+            topSlideProgress.snapTo(0f)
+            calRiseProgress.snapTo(0f)
+            launch {
+                topSlideProgress.animateTo(
+                    1f,
+                    tween(settings.wakeAnimDurationMs, easing = CubicBezierEasing(0.16f, 0.92f, 0.26f, 1f))
+                )
+            }
+            launch {
+                delay(110)
+                calRiseProgress.animateTo(
+                    1f,
+                    tween((settings.wakeAnimDurationMs * 0.8f).roundToInt(), easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+                )
+            }
         }
     }
 
@@ -259,13 +311,13 @@ fun LockScreenContent(
             weather = weather.copy(locationName = name, sunTimes = noaa, isLive = false)
         }
     }
-    LaunchedEffect(settings.cityKey) {
+    LaunchedEffect(settings.cityKey, refreshToken) {
         refreshWeather(settings.cityKey)
     }
 
-    // Live Google Calendar sync via CalendarContract + ContentObserver
-    val calendarPulse by calendarRepo.observeCalendarChanges().collectAsState(initial = Unit)
-    LaunchedEffect(calendarPulse, settings.disabledCalendarIds, currentMonth) {
+    // Real-time Google Calendar sync via unique incrementing Long pulse + refreshToken (every wake/resume)
+    val calendarPulse by calendarRepo.observeCalendarChanges().collectAsState(initial = 0L)
+    LaunchedEffect(calendarPulse, refreshToken, manualSyncPulse, settings.disabledCalendarIds, currentMonth) {
         eventsMap = withContext(Dispatchers.IO) {
             calendarRepo.getEventsForMonth(currentMonth, settings.disabledCalendarIds)
         }
@@ -282,10 +334,6 @@ fun LockScreenContent(
                     colors = listOf(bleedColors.deep, bleedColors.primary, bleedColors.highlight)
                 )
             )
-            .graphicsLayer {
-                translationY = unlockDragY.coerceAtMost(0f)
-                alpha = (1f + unlockDragY / 700f).coerceIn(0.55f, 1f)
-            }
     ) {
         // Blurred photo layer for seamless wallpaper color bleed behind the frosted calendar
         if (!activeUri.isNullOrBlank()) {
@@ -656,31 +704,52 @@ fun LockScreenContent(
                                 .padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                         Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.65f))
-                                .border(1.dp, Color.White.copy(alpha = 0.88f), CircleShape)
-                                .clickable {
-                                    activeWidgetSheet = null
-                                    selectedDay = today
-                                }
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(6.dp)
+                                    .size(24.dp)
                                     .clip(CircleShape)
-                                    .background(CoolPalette.SyncGreen)
-                            )
-                            Text(
-                                text = if (todayEvents.isNotEmpty()) "${todayEvents.size} lịch hôm nay" else "Google Calendar",
-                                color = Color(0xFF2B3834),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = NunitoRoundedFamily
-                            )
+                                    .background(Color.White.copy(alpha = 0.70f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.90f), CircleShape)
+                                    .clickable { manualSyncPulse++ },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Đồng bộ lịch ngay",
+                                    tint = Color(0xFF2B3834),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.65f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.88f), CircleShape)
+                                    .clickable {
+                                        activeWidgetSheet = null
+                                        selectedDay = today
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(CoolPalette.SyncGreen)
+                                )
+                                Text(
+                                    text = if (todayEvents.isNotEmpty()) "${todayEvents.size} lịch hôm nay" else "Google Calendar",
+                                    color = Color(0xFF2B3834),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = NunitoRoundedFamily
+                                )
+                            }
                         }
                     }
 
@@ -800,61 +869,21 @@ fun LockScreenContent(
                 }
             }
 
-            // FINGERPRINT (FOD) CLEARANCE ZONE + SWIPE-UP UNLOCK
-            Column(
+            // CLEAN FOD CLEARANCE ZONE — NO fingerprint icon, NO text!
+            // Touching down (ACTION_DOWN) immediately hands off to native Xiaomi HyperOS FOD sensor.
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(settings.fodHeightDp.dp)
                     .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                if (unlockDragY < -140f) {
-                                    onUnlockRequested()
-                                }
-                                unlockDragY = 0f
-                            },
-                            onDragCancel = { unlockDragY = 0f },
-                            onVerticalDrag = { _, dragAmount ->
-                                unlockDragY = (unlockDragY + dragAmount).coerceAtMost(0f)
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitFirstDown(requireUnconsumed = false)
+                                onFingerprintHandoff()
                             }
-                        )
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.24f))
-                        .border(1.dp, Color.White.copy(alpha = 0.50f), CircleShape)
-                        .clickable { onUnlockRequested() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Fingerprint,
-                        contentDescription = "Mở khóa vân tay",
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (isPreview) "Chạm vân tay để đóng xem thử" else "Chạm vân tay hoặc vuốt lên",
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = NunitoRoundedFamily
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .width(92.dp)
-                        .height(3.5.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.48f))
-                )
-            }
+                        }
+                    }
+            )
         }
 
         // ==================== PINTEREST GLASS DAY DETAIL POPUP (NO 06:00-24:00 BAR!) ====================
@@ -883,7 +912,6 @@ fun LockScreenContent(
                         .fillMaxWidth()
                         .clickable(enabled = false) {}
                 ) {
-                    // Stacked lip
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1254,7 +1282,7 @@ fun LockScreenContent(
                             LockWidgetSheet.BATTERY -> BatterySheetContent(
                                 battery = battery,
                                 onOpenSystemBattery = {
-                                    onUnlockRequested()
+                                    onDismissForAction()
                                     tryOpenIntent(context, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
                                 }
                             )
@@ -1265,7 +1293,7 @@ fun LockScreenContent(
                             LockWidgetSheet.CLOCK -> ClockSheetContent(
                                 nowTime = nowTime,
                                 onOpenAlarms = {
-                                    onUnlockRequested()
+                                    onDismissForAction()
                                     tryOpenIntent(context, Intent(AlarmClock.ACTION_SHOW_ALARMS))
                                 }
                             )

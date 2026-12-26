@@ -2,8 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Read Google Calendar via Android Calendar Provider -->
+    <!-- Read & Write Google Calendar via Android Calendar Provider -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <!-- Optional weather fetch & solar times (graceful offline fallback) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -35,7 +36,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Replacement Lock Screen Overlay Activity (no turnScreenOn to prevent auto-wake bug!) -->
+        <!-- Replacement Lock Screen Overlay Activity (isolated task, no turnScreenOn) -->
         <activity
             android:name=".lockscreen.LockScreenActivity"
             android:exported="false"
@@ -44,6 +45,7 @@
             android:screenOrientation="portrait"
             android:showOnLockScreen="true"
             android:showWhenLocked="true"
+            android:taskAffinity="com.xiaomicalendar.lock.overlay"
             android:theme="@style/Theme.XiaomiCalendarLock.LockScreen"
             tools:ignore="LockedOrientationActivity" />
 

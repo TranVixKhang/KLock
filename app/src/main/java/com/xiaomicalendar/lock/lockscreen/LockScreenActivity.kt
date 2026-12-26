@@ -20,12 +20,17 @@ import com.xiaomicalendar.lock.ui.theme.XiaomiCalendarTheme
 class LockScreenActivity : ComponentActivity() {
 
     private val wakeTokenState = mutableLongStateOf(System.nanoTime())
+    private val refreshTokenState = mutableLongStateOf(System.nanoTime())
     private var isPreviewMode: Boolean = false
 
     private val wakeBroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_SCREEN_ON -> wakeTokenState.longValue = System.nanoTime()
+                Intent.ACTION_SCREEN_ON -> {
+                    val now = System.nanoTime()
+                    wakeTokenState.longValue = now
+                    refreshTokenState.longValue = now
+                }
                 Intent.ACTION_SCREEN_OFF -> if (!isPreviewMode) finishNoAnim()
                 Intent.ACTION_USER_PRESENT -> if (!isPreviewMode) finishNoAnim()
             }
@@ -39,6 +44,7 @@ class LockScreenActivity : ComponentActivity() {
         val token = intent.getLongExtra(EXTRA_WAKE_TOKEN, 0L)
         if (token != 0L) {
             wakeTokenState.longValue = token
+            refreshTokenState.longValue = token
         }
 
         configureLockScreenWindow()
@@ -59,12 +65,18 @@ class LockScreenActivity : ComponentActivity() {
             XiaomiCalendarTheme {
                 LockScreenContent(
                     wakeToken = wakeTokenState.longValue,
+                    refreshToken = refreshTokenState.longValue,
                     isPreview = isPreviewMode,
-                    onReplayWake = { wakeTokenState.longValue = System.nanoTime() },
-                    onUnlockRequested = { handleUnlockRequest() }
+                    onFingerprintHandoff = { handleFingerprintHandoff() },
+                    onDismissForAction = { handleDismissForAction() }
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshTokenState.longValue = System.nanoTime()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -72,9 +84,11 @@ class LockScreenActivity : ComponentActivity() {
         setIntent(intent)
         isPreviewMode = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
         val token = intent.getLongExtra(EXTRA_WAKE_TOKEN, 0L)
+        val now = if (token != 0L) token else System.nanoTime()
         if (token != 0L) {
             wakeTokenState.longValue = token
         }
+        refreshTokenState.longValue = now
     }
 
     override fun onDestroy() {
@@ -105,7 +119,40 @@ class LockScreenActivity : ComponentActivity() {
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
-    private fun handleUnlockRequest() {
+    /**
+     * Immediately un-occludes the system keyguard without forcing the PIN/Pattern bouncer,
+     * so Xiaomi HyperOS / Android native under-display fingerprint (FOD) activates instantaneously
+     * right under the user's thumb.
+     */
+    private fun handleFingerprintHandoff() {
+        if (isPreviewMode) {
+            finishNoAnim()
+            return
+        }
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (km != null && km.isKeyguardLocked && !km.isKeyguardSecure) {
+            km.requestDismissKeyguard(
+                this,
+                object : KeyguardManager.KeyguardDismissCallback() {
+                    override fun onDismissSucceeded() { finishNoAnim() }
+                    override fun onDismissError() { finishNoAnim() }
+                }
+            )
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        }
+        finishNoAnim()
+    }
+
+    /**
+     * Used when launching a system settings/alarm screen from a widget popup.
+     */
+    private fun handleDismissForAction() {
         if (isPreviewMode) {
             finishNoAnim()
             return
@@ -115,17 +162,8 @@ class LockScreenActivity : ComponentActivity() {
             km.requestDismissKeyguard(
                 this,
                 object : KeyguardManager.KeyguardDismissCallback() {
-                    override fun onDismissSucceeded() {
-                        finishNoAnim()
-                    }
-
-                    override fun onDismissCancelled() {
-                        // User cancelled fingerprint/PIN; keep lock screen visible
-                    }
-
-                    override fun onDismissError() {
-                        finishNoAnim()
-                    }
+                    override fun onDismissSucceeded() { finishNoAnim() }
+                    override fun onDismissError() { finishNoAnim() }
                 }
             )
         } else {
