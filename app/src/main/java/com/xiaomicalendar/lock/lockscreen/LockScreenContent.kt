@@ -4,19 +4,24 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,15 +78,21 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -90,6 +101,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -99,8 +111,10 @@ import com.xiaomicalendar.lock.calendar.CalendarRepository
 import com.xiaomicalendar.lock.data.AppSettings
 import com.xiaomicalendar.lock.data.BatterySnapshot
 import com.xiaomicalendar.lock.data.DeviceInfoHelper
+import com.xiaomicalendar.lock.data.KLockRuntimeCache
 import com.xiaomicalendar.lock.data.SettingsRepository
 import com.xiaomicalendar.lock.data.SunTimesInfo
+import com.xiaomicalendar.lock.data.WallpaperBleedData
 import com.xiaomicalendar.lock.data.WeatherSnapshot
 import com.xiaomicalendar.lock.lunar.VietnameseLunarCalendar
 import com.xiaomicalendar.lock.ui.theme.BuiltInWallpapers
@@ -120,12 +134,6 @@ import kotlin.math.roundToInt
 
 private enum class LockWidgetSheet { WEATHER, BATTERY, SUN, CLOCK }
 
-private data class BleedColors(
-    val deep: Color,
-    val primary: Color,
-    val highlight: Color
-)
-
 @Composable
 fun LockScreenContent(
     wakeToken: Long,
@@ -136,9 +144,8 @@ fun LockScreenContent(
 ) {
     val context = LocalContext.current
     val settingsRepo = remember { SettingsRepository(context) }
-    // Wait for real persisted DataStore settings before initializing HorizontalPager
-    // so selected wallpaper slot #3 NEVER jumps back to #1!
-    val loadedSettings by settingsRepo.settingsFlow.collectAsState(initial = null)
+    // Starts directly from RAM cache when warm (0ms frame-0 render!), or waits briefly for DataStore if cold.
+    val loadedSettings by settingsRepo.settingsFlow.collectAsState(initial = KLockRuntimeCache.settings)
 
     if (loadedSettings == null) {
         Box(
@@ -147,6 +154,10 @@ fun LockScreenContent(
                 .background(Color(0xFF1D2F26))
         )
         return
+    }
+
+    LaunchedEffect(loadedSettings) {
+        KLockRuntimeCache.settings = loadedSettings
     }
 
     LockScreenBody(
@@ -179,23 +190,30 @@ private fun LockScreenBody(
     var nowTime by remember { mutableStateOf(LocalTime.now()) }
     var battery by remember { mutableStateOf(DeviceInfoHelper.getBatterySnapshot(context)) }
     var weather by remember {
-        val (lat, lon, name) = DeviceInfoHelper.getLastKnownCoordinates(context, settings.cityKey)
         mutableStateOf(
-            WeatherSnapshot(
-                tempC = settings.cachedTempC,
-                feelsLikeC = settings.cachedTempC + 2,
-                highC = settings.cachedHighC,
-                lowC = settings.cachedLowC,
-                label = settings.cachedWeatherLabel,
-                locationName = name,
-                sunTimes = DeviceInfoHelper.computeNoaaSunTimes(lat, lon, today)
-            )
+            KLockRuntimeCache.weather ?: run {
+                val (lat, lon, name) = DeviceInfoHelper.getLastKnownCoordinates(context, settings.cityKey)
+                WeatherSnapshot(
+                    tempC = settings.cachedTempC,
+                    feelsLikeC = settings.cachedTempC + 2,
+                    highC = settings.cachedHighC,
+                    lowC = settings.cachedLowC,
+                    label = settings.cachedWeatherLabel,
+                    locationName = name,
+                    sunTimes = DeviceInfoHelper.computeNoaaSunTimes(lat, lon, today)
+                )
+            }
         )
     }
-    var eventsMap by remember { mutableStateOf<Map<LocalDate, List<CalendarEventItem>>>(emptyMap()) }
+    var eventsMap by remember {
+        mutableStateOf(
+            if (KLockRuntimeCache.eventsMonth == currentMonth) KLockRuntimeCache.eventsMap else emptyMap()
+        )
+    }
     var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
     var activeWidgetSheet by remember { mutableStateOf<LockWidgetSheet?>(null) }
-    var manualSyncPulse by remember { mutableIntStateOf(0) }
+    var isSyncingCalendar by remember { mutableStateOf(false) }
+    var syncStatusBadge by remember { mutableStateOf<String?>(null) }
 
     // 3-slot swipeable wallpaper pager — initialized directly to real persisted activeSlotIndex!
     val pagerState = rememberPagerState(
@@ -228,27 +246,31 @@ private fun LockScreenBody(
             }
     }
 
-    // Dynamic color bleed extraction from active wallpaper slot (supports custom photos!)
+    // Dynamic color bleed + ultra-lightweight pre-blurred bitmap from RAM cache (zero GPU blur lag!)
     val activeSlot = pagerState.currentPage.coerceIn(0, 2)
     val preset = BuiltInWallpapers[activeSlot % BuiltInWallpapers.size]
     val activeUri = settings.slotUri(activeSlot)
-    var bleedColors by remember {
-        mutableStateOf(BleedColors(preset.bleedDeep, preset.bleedPrimary, preset.bleedHighlight))
+    var bleedData by remember(activeSlot, activeUri) {
+        mutableStateOf(
+            activeUri?.let { KLockRuntimeCache.getCachedBleed(it) }
+                ?: WallpaperBleedData(preset.bleedDeep, preset.bleedPrimary, preset.bleedHighlight, null)
+        )
     }
     LaunchedEffect(activeSlot, activeUri) {
-        val fallback = BleedColors(preset.bleedDeep, preset.bleedPrimary, preset.bleedHighlight)
-        if (activeUri.isNullOrBlank()) {
-            bleedColors = fallback
+        val fallback = WallpaperBleedData(preset.bleedDeep, preset.bleedPrimary, preset.bleedHighlight, null)
+        bleedData = if (activeUri.isNullOrBlank()) {
+            fallback
         } else {
-            bleedColors = extractBleedColorsFromUri(context, activeUri) ?: fallback
+            KLockRuntimeCache.getOrComputeBleed(context, activeUri) ?: fallback
         }
     }
 
-    // Wake slide-down entrance animation (respects user toggle wakeAnimationEnabled!)
-    val topSlideProgress = remember { Animatable(if (settings.wakeAnimationEnabled) 0f else 1f) }
-    val calRiseProgress = remember { Animatable(if (settings.wakeAnimationEnabled) 0f else 1f) }
+    // Wake slide-down entrance animation (skips animation when wakeAnimationEnabled is OFF or pre-staged with token 0)
+    val shouldAnimateInitial = settings.wakeAnimationEnabled && wakeToken != 0L
+    val topSlideProgress = remember { Animatable(if (shouldAnimateInitial) 0f else 1f) }
+    val calRiseProgress = remember { Animatable(if (shouldAnimateInitial) 0f else 1f) }
     LaunchedEffect(wakeToken, settings.wakeAnimationEnabled) {
-        if (!settings.wakeAnimationEnabled) {
+        if (!settings.wakeAnimationEnabled || wakeToken == 0L) {
             topSlideProgress.snapTo(1f)
             calRiseProgress.snapTo(1f)
         } else {
@@ -306,6 +328,7 @@ private fun LockScreenBody(
         val live = DeviceInfoHelper.fetchVietnamWeather(lat, lon, name)
         if (live != null) {
             weather = live
+            KLockRuntimeCache.weather = live
             settingsRepo.updateCachedWeather(live.tempC, live.highC, live.lowC, live.label)
         } else {
             weather = weather.copy(locationName = name, sunTimes = noaa, isLive = false)
@@ -315,13 +338,50 @@ private fun LockScreenBody(
         refreshWeather(settings.cityKey)
     }
 
-    // Real-time Google Calendar sync via unique incrementing Long pulse + refreshToken (every wake/resume)
-    val calendarPulse by calendarRepo.observeCalendarChanges().collectAsState(initial = 0L)
-    LaunchedEffect(calendarPulse, refreshToken, manualSyncPulse, settings.disabledCalendarIds, currentMonth) {
-        eventsMap = withContext(Dispatchers.IO) {
+    suspend fun reloadCalendarNow() {
+        val fresh = withContext(Dispatchers.IO) {
             calendarRepo.getEventsForMonth(currentMonth, settings.disabledCalendarIds)
         }
+        eventsMap = fresh
+        KLockRuntimeCache.eventsMonth = currentMonth
+        KLockRuntimeCache.eventsMap = fresh
     }
+
+    // Real-time Google Calendar sync via unique incrementing Long pulse + refreshToken
+    val calendarPulse by calendarRepo.observeCalendarChanges().collectAsState(initial = 0L)
+    LaunchedEffect(calendarPulse, refreshToken, settings.disabledCalendarIds, currentMonth) {
+        reloadCalendarNow()
+    }
+
+    // Manual Cloud Force-Sync handler for events added on PC / other phones
+    fun triggerManualCloudSync() {
+        if (isSyncingCalendar) return
+        scope.launch {
+            isSyncingCalendar = true
+            syncStatusBadge = "Đang đồng bộ..."
+            withContext(Dispatchers.IO) { calendarRepo.requestCloudSync() }
+            reloadCalendarNow()
+            delay(1800L)
+            reloadCalendarNow()
+            delay(2200L)
+            reloadCalendarNow()
+            isSyncingCalendar = false
+            syncStatusBadge = "Đã cập nhật ✓"
+            delay(1800L)
+            syncStatusBadge = null
+        }
+    }
+
+    val spinTransition = rememberInfiniteTransition(label = "syncSpin")
+    val spinAngle by spinTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "syncAngle"
+    )
 
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val todayEvents = eventsMap[today].orEmpty()
@@ -331,20 +391,20 @@ private fun LockScreenBody(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(bleedColors.deep, bleedColors.primary, bleedColors.highlight)
+                    colors = listOf(bleedData.deep, bleedData.primary, bleedData.highlight)
                 )
             )
     ) {
-        // Blurred photo layer for seamless wallpaper color bleed behind the frosted calendar
-        if (!activeUri.isNullOrBlank()) {
-            AsyncImage(
-                model = Uri.parse(activeUri),
+        // Ultra-lightweight pre-blurred RAM bitmap for soft wallpaper color bleed (0ms GPU blur cost!)
+        bleedData.preBlurredBg?.let { preBlurred ->
+            Image(
+                bitmap = preBlurred,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Medium,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(48.dp)
-                    .alpha(0.45f)
+                    .alpha(0.50f)
             )
         }
         Box(
@@ -640,7 +700,7 @@ private fun LockScreenBody(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // PINTEREST STACKED MILKY-FROSTED GLASS CALENDAR CARD
+            // PINTEREST STACKED MILKY-FROSTED GLASS CALENDAR CARD (NON-OVERLAPPING LIP!)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -652,19 +712,12 @@ private fun LockScreenBody(
                         alpha = p
                     }
             ) {
-                // Stacked translucent glass lip behind card
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(22.dp)
-                        .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                        .background(Color.White.copy(alpha = 0.25f))
-                        .border(
-                            1.dp,
-                            Color.White.copy(alpha = 0.50f),
-                            RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
-                        )
+                // Clean difference-clipped Pinterest lip — ZERO seam bleeding behind translucent card!
+                StackedGlassLip(
+                    mainCardCornerRadius = 27.dp,
+                    lipOffset = 7.dp,
+                    horizontalInset = 18.dp,
+                    modifier = Modifier.fillMaxSize()
                 )
 
                 // Main milky glass calendar card
@@ -709,25 +762,29 @@ private fun LockScreenBody(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .size(26.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.70f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.90f), CircleShape)
-                                    .clickable { manualSyncPulse++ },
+                                    .background(Color.White.copy(alpha = 0.78f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.94f), CircleShape)
+                                    .clickable { triggerManualCloudSync() },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Đồng bộ lịch ngay",
-                                    tint = Color(0xFF2B3834),
-                                    modifier = Modifier.size(13.dp)
+                                    contentDescription = "Cập nhật Google Calendar ngay",
+                                    tint = if (isSyncingCalendar) CoolPalette.Cobalt else Color(0xFF2B3834),
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .graphicsLayer {
+                                            rotationZ = if (isSyncingCalendar) spinAngle else 0f
+                                        }
                                 )
                             }
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.65f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.88f), CircleShape)
+                                    .background(Color.White.copy(alpha = 0.72f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.90f), CircleShape)
                                     .clickable {
                                         activeWidgetSheet = null
                                         selectedDay = today
@@ -740,10 +797,10 @@ private fun LockScreenBody(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(CoolPalette.SyncGreen)
+                                        .background(if (isSyncingCalendar) CoolPalette.Cobalt else CoolPalette.SyncGreen)
                                 )
                                 Text(
-                                    text = if (todayEvents.isNotEmpty()) "${todayEvents.size} lịch hôm nay" else "Google Calendar",
+                                    text = syncStatusBadge ?: if (todayEvents.isNotEmpty()) "${todayEvents.size} lịch hôm nay" else "Google Calendar",
                                     color = Color(0xFF2B3834),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -870,7 +927,6 @@ private fun LockScreenBody(
             }
 
             // CLEAN FOD CLEARANCE ZONE — NO fingerprint icon, NO text!
-            // Touching down (ACTION_DOWN) immediately hands off to native Xiaomi HyperOS FOD sensor.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -912,14 +968,11 @@ private fun LockScreenBody(
                         .fillMaxWidth()
                         .clickable(enabled = false) {}
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .height(22.dp)
-                            .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                            .background(Color.White.copy(alpha = 0.28f))
-                            .border(1.dp, Color.White.copy(alpha = 0.52f), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    StackedGlassLip(
+                        mainCardCornerRadius = 30.dp,
+                        lipOffset = 7.dp,
+                        horizontalInset = 18.dp,
+                        modifier = Modifier.matchParentSize()
                     )
                     Column(
                         modifier = Modifier
@@ -1212,14 +1265,11 @@ private fun LockScreenBody(
                         .fillMaxWidth()
                         .clickable(enabled = false) {}
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .height(22.dp)
-                            .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                            .background(Color.White.copy(alpha = 0.28f))
-                            .border(1.dp, Color.White.copy(alpha = 0.52f), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    StackedGlassLip(
+                        mainCardCornerRadius = 30.dp,
+                        lipOffset = 7.dp,
+                        horizontalInset = 18.dp,
+                        modifier = Modifier.matchParentSize()
                     )
                     Column(
                         modifier = Modifier
@@ -1301,6 +1351,58 @@ private fun LockScreenBody(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Draws the Pinterest stacked translucent glass lip peeking cleanly ABOVE the main card,
+ * subtracting the main card's rounded-rect area via ClipOp.Difference so ZERO pixels
+ * overlap or bleed through the semi-transparent header of the main card!
+ */
+@Composable
+private fun StackedGlassLip(
+    mainCardCornerRadius: Dp,
+    lipOffset: Dp,
+    horizontalInset: Dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val topY = lipOffset.toPx()
+        val mainRadius = mainCardCornerRadius.toPx()
+        val inset = horizontalInset.toPx()
+        val lipRadius = 22.dp.toPx()
+        val strokePx = 1.dp.toPx()
+
+        val mainCardPath = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    rect = Rect(0f, topY, size.width, size.height),
+                    cornerRadius = CornerRadius(mainRadius, mainRadius)
+                )
+            )
+        }
+
+        clipPath(path = mainCardPath, clipOp = ClipOp.Difference) {
+            val lipRect = Rect(
+                left = inset,
+                top = strokePx / 2f,
+                right = (size.width - inset).coerceAtLeast(inset + 1f),
+                bottom = (topY + mainRadius + 8.dp.toPx()).coerceAtMost(size.height)
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.28f),
+                topLeft = Offset(lipRect.left, lipRect.top),
+                size = Size(lipRect.width, lipRect.height),
+                cornerRadius = CornerRadius(lipRadius, lipRadius)
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.56f),
+                topLeft = Offset(lipRect.left, lipRect.top),
+                size = Size(lipRect.width, lipRect.height),
+                cornerRadius = CornerRadius(lipRadius, lipRadius),
+                style = Stroke(width = strokePx)
+            )
         }
     }
 }
@@ -1622,50 +1724,3 @@ private fun tryOpenIntent(context: Context, intent: Intent) {
         }
     }
 }
-
-private suspend fun extractBleedColorsFromUri(context: Context, uriString: String): BleedColors? =
-    withContext(Dispatchers.IO) {
-        try {
-            val uri = Uri.parse(uriString)
-            val opts = BitmapFactory.Options().apply { inSampleSize = 16 }
-            val bmp = context.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, opts)
-            } ?: return@withContext null
-
-            val w = bmp.width
-            val h = bmp.height
-            var r1 = 0L; var g1 = 0L; var b1 = 0L; var c1 = 0L
-            var r2 = 0L; var g2 = 0L; var b2 = 0L; var c2 = 0L
-            val stepX = (w / 16).coerceAtLeast(1)
-            val stepY = (h / 16).coerceAtLeast(1)
-            var y = 0
-            while (y < h) {
-                var x = 0
-                while (x < w) {
-                    val p = bmp.getPixel(x, y)
-                    val r = (p shr 16) and 0xFF
-                    val g = (p shr 8) and 0xFF
-                    val b = p and 0xFF
-                    if (y < h / 2) { r1 += r; g1 += g; b1 += b; c1++ }
-                    else { r2 += r; g2 += g; b2 += b; c2++ }
-                    x += stepX
-                }
-                y += stepY
-            }
-            bmp.recycle()
-            if (c1 == 0L || c2 == 0L) return@withContext null
-            val ar1 = (r1 / c1).toInt(); val ag1 = (g1 / c1).toInt(); val ab1 = (b1 / c1).toInt()
-            val ar2 = (r2 / c2).toInt(); val ag2 = (g2 / c2).toInt(); val ab2 = (b2 / c2).toInt()
-            BleedColors(
-                deep = Color((ar1 * 0.48f).toInt(), (ag1 * 0.48f).toInt(), (ab1 * 0.48f).toInt()),
-                primary = Color(ar1, ag1, ab1),
-                highlight = Color(
-                    (ar2 * 1.12f + 22f).toInt().coerceAtMost(238),
-                    (ag2 * 1.12f + 22f).toInt().coerceAtMost(242),
-                    (ab2 * 1.12f + 22f).toInt().coerceAtMost(246)
-                )
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }

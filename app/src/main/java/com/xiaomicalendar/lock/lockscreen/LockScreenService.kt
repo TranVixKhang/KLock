@@ -13,22 +13,63 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.xiaomicalendar.lock.MainActivity
 import com.xiaomicalendar.lock.R
+import com.xiaomicalendar.lock.calendar.CalendarRepository
+import com.xiaomicalendar.lock.data.AppSettings
+import com.xiaomicalendar.lock.data.KLockRuntimeCache
+import com.xiaomicalendar.lock.data.SettingsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import java.time.YearMonth
 
 class LockScreenService : Service() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var prestageJob: Job? = null
+    @Volatile
+    private var latestSettings: AppSettings = AppSettings()
+
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_ON) {
-                val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                if (km?.isKeyguardLocked == true) {
-                    launchLockScreen(context, triggerWakeAnim = true)
+            when (intent.action) {
+                Intent.ACTION_SCREEN_ON -> {
+                    prestageJob?.cancel()
+                    val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                    if (km?.isKeyguardLocked == true) {
+                        // If LockScreenActivity is already pre-staged, singleTop delivers onNewIntent instantaneously (0ms!)
+                        launchLockScreen(
+                            context = context,
+                            triggerWakeAnim = latestSettings.wakeAnimationEnabled
+                        )
+                    }
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    if (!latestSettings.prestageEnabled) return
+                    prestageJob?.cancel()
+                    prestageJob = serviceScope.launch {
+                        // Wait for display hardware to finish powering off so we never interfere with power button
+                        delay(380L)
+                        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        if (pm?.isInteractive == true) return@launch
+                        warmRuntimeCache(context, latestSettings)
+                        if (pm?.isInteractive == true) return@launch
+                        // Pre-stage silently with turnScreenOn=false so next wake renders at frame 0!
+                        if (!LockScreenActivity.isAlive) {
+                            launchLockScreen(context = context, triggerWakeAnim = false)
+                        }
+                    }
                 }
             }
-            // Do NOT launch on ACTION_SCREEN_OFF so the display turns off cleanly.
         }
     }
 
@@ -46,8 +87,36 @@ class LockScreenService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
+        val settingsRepo = SettingsRepository(applicationContext)
+        val calendarRepo = CalendarRepository(applicationContext)
+
+        // Keep RAM cache hot with latest settings + pre-blurred wallpaper bleed
+        serviceScope.launch {
+            settingsRepo.settingsFlow.collectLatest { settings ->
+                latestSettings = settings
+                KLockRuntimeCache.settings = settings
+                val activeUri = settings.slotUri(settings.activeSlotIndex)
+                if (!activeUri.isNullOrBlank()) {
+                    KLockRuntimeCache.getOrComputeBleed(applicationContext, activeUri)
+                }
+            }
+        }
+
+        // Keep RAM cache hot whenever Android CalendarProvider updates
+        serviceScope.launch {
+            calendarRepo.observeCalendarChanges().collectLatest {
+                val ym = YearMonth.now()
+                KLockRuntimeCache.eventsMonth = ym
+                KLockRuntimeCache.eventsMap = calendarRepo.getEventsForMonth(
+                    ym,
+                    latestSettings.disabledCalendarIds
+                )
+            }
+        }
+
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
         }
         ContextCompat.registerReceiver(
             this,
@@ -62,6 +131,8 @@ class LockScreenService : Service() {
     }
 
     override fun onDestroy() {
+        prestageJob?.cancel()
+        serviceScope.cancel()
         try {
             unregisterReceiver(screenReceiver)
         } catch (_: Exception) {
@@ -70,6 +141,18 @@ class LockScreenService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private suspend fun warmRuntimeCache(context: Context, settings: AppSettings) {
+        KLockRuntimeCache.settings = settings
+        val activeUri = settings.slotUri(settings.activeSlotIndex)
+        if (!activeUri.isNullOrBlank()) {
+            KLockRuntimeCache.getOrComputeBleed(context, activeUri)
+        }
+        val calRepo = CalendarRepository(context)
+        val ym = YearMonth.now()
+        KLockRuntimeCache.eventsMonth = ym
+        KLockRuntimeCache.eventsMap = calRepo.getEventsForMonth(ym, settings.disabledCalendarIds)
+    }
 
     private fun createNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
@@ -96,7 +179,7 @@ class LockScreenService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_calendar)
             .setContentTitle("KLock đang hoạt động")
-            .setContentText("Tự động đồng bộ Google Calendar")
+            .setContentText("Màn hình chờ tức thì & đồng bộ Google Calendar")
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -131,7 +214,7 @@ class LockScreenService : Service() {
             try {
                 context.startActivity(intent)
             } catch (_: Exception) {
-                // Ignored if MIUI background start permission not yet granted
+                // Ignored if background start permission not yet granted
             }
         }
     }

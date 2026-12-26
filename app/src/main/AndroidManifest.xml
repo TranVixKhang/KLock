@@ -5,6 +5,9 @@
     <!-- Read & Write Google Calendar via Android Calendar Provider -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- Trigger immediate Google Calendar cloud SyncAdapter on user tap -->
+    <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS" />
     <!-- Optional weather fetch & solar times (graceful offline fallback) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

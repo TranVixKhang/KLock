@@ -1,11 +1,14 @@
 package com.xiaomicalendar.lock.calendar
 
 import android.Manifest
+import android.accounts.Account
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
@@ -60,6 +63,57 @@ class CalendarRepository(private val context: Context) {
     fun hasWriteCalendarPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) ==
             PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Triggers Android's Calendar SyncAdapter (Google Calendar / CalDAV) immediately
+     * so events added on PC or another phone are pulled from Google Cloud right away.
+     */
+    fun requestCloudSync(): Int {
+        if (!hasCalendarPermission()) return 0
+        val accounts = LinkedHashSet<Pair<String, String>>()
+        val projection = arrayOf(
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Calendars.ACCOUNT_TYPE
+        )
+        try {
+            context.contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                projection,
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val nameCol = cursor.getColumnIndex(CalendarContract.Calendars.ACCOUNT_NAME)
+                val typeCol = cursor.getColumnIndex(CalendarContract.Calendars.ACCOUNT_TYPE)
+                while (cursor.moveToNext()) {
+                    val name = if (nameCol >= 0) cursor.getString(nameCol) else null
+                    val type = if (typeCol >= 0) cursor.getString(typeCol) else null
+                    if (!name.isNullOrBlank() && !type.isNullOrBlank() &&
+                        type != CalendarContract.ACCOUNT_TYPE_LOCAL
+                    ) {
+                        accounts.add(name to type)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            return 0
+        }
+
+        val extras = Bundle().apply {
+            putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
+            putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
+        }
+        var triggered = 0
+        accounts.forEach { (name, type) ->
+            try {
+                ContentResolver.requestSync(Account(name, type), CalendarContract.AUTHORITY, extras)
+                triggered++
+            } catch (_: Exception) {
+                // Ignored if account sync disabled or restricted by OEM
+            }
+        }
+        return triggered
+    }
 
     /**
      * Emits a unique incrementing Long immediately and on EVERY Calendar Provider change

@@ -41,6 +41,7 @@ data class AppSettings(
     val cityKey: String = "hcm",
     val motionGlassEnabled: Boolean = true,
     val wakeAnimationEnabled: Boolean = true,
+    val prestageEnabled: Boolean = true,
     val wakeAnimDurationMs: Int = 620,
     val disabledCalendarIds: Set<String> = emptySet(),
     val cachedTempC: Int = 29,
@@ -72,6 +73,7 @@ class SettingsRepository(private val context: Context) {
         val CITY_KEY = stringPreferencesKey("city_key")
         val MOTION_GLASS = booleanPreferencesKey("motion_glass")
         val WAKE_ANIM_ENABLED = booleanPreferencesKey("wake_anim_enabled")
+        val PRESTAGE_ENABLED = booleanPreferencesKey("prestage_enabled")
         val WAKE_ANIM_MS = intPreferencesKey("wake_anim_ms")
         val DISABLED_CAL_IDS = stringSetPreferencesKey("disabled_cal_ids")
         val CACHED_TEMP = intPreferencesKey("cached_temp")
@@ -96,6 +98,7 @@ class SettingsRepository(private val context: Context) {
             cityKey = p[Keys.CITY_KEY] ?: "hcm",
             motionGlassEnabled = p[Keys.MOTION_GLASS] ?: true,
             wakeAnimationEnabled = p[Keys.WAKE_ANIM_ENABLED] ?: true,
+            prestageEnabled = p[Keys.PRESTAGE_ENABLED] ?: true,
             wakeAnimDurationMs = p[Keys.WAKE_ANIM_MS] ?: 620,
             disabledCalendarIds = p[Keys.DISABLED_CAL_IDS] ?: emptySet(),
             cachedTempC = p[Keys.CACHED_TEMP] ?: 29,
@@ -154,6 +157,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setWakeAnimationEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.WAKE_ANIM_ENABLED] = enabled }
+    }
+
+    suspend fun setPrestageEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRESTAGE_ENABLED] = enabled }
     }
 
     suspend fun toggleCalendarEnabled(calendarId: Long) {

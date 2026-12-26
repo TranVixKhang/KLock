@@ -15,11 +15,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.xiaomicalendar.lock.data.KLockRuntimeCache
 import com.xiaomicalendar.lock.ui.theme.XiaomiCalendarTheme
 
 class LockScreenActivity : ComponentActivity() {
 
-    private val wakeTokenState = mutableLongStateOf(System.nanoTime())
+    private val wakeTokenState = mutableLongStateOf(0L)
     private val refreshTokenState = mutableLongStateOf(System.nanoTime())
     private var isPreviewMode: Boolean = false
 
@@ -31,7 +32,14 @@ class LockScreenActivity : ComponentActivity() {
                     wakeTokenState.longValue = now
                     refreshTokenState.longValue = now
                 }
-                Intent.ACTION_SCREEN_OFF -> if (!isPreviewMode) finishNoAnim()
+                Intent.ACTION_SCREEN_OFF -> {
+                    // When pre-stage mode is ON, keep this activity warm while display stays OFF (turnScreenOn=false)
+                    // so the next wake appears instantaneously at 0ms.
+                    val prestage = KLockRuntimeCache.settings?.prestageEnabled ?: true
+                    if (!isPreviewMode && !prestage) {
+                        finishNoAnim()
+                    }
+                }
                 Intent.ACTION_USER_PRESENT -> if (!isPreviewMode) finishNoAnim()
             }
         }
@@ -39,13 +47,12 @@ class LockScreenActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isAlive = true
 
         isPreviewMode = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
         val token = intent.getLongExtra(EXTRA_WAKE_TOKEN, 0L)
-        if (token != 0L) {
-            wakeTokenState.longValue = token
-            refreshTokenState.longValue = token
-        }
+        wakeTokenState.longValue = token
+        refreshTokenState.longValue = if (token != 0L) token else System.nanoTime()
 
         configureLockScreenWindow()
 
@@ -84,14 +91,14 @@ class LockScreenActivity : ComponentActivity() {
         setIntent(intent)
         isPreviewMode = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
         val token = intent.getLongExtra(EXTRA_WAKE_TOKEN, 0L)
-        val now = if (token != 0L) token else System.nanoTime()
         if (token != 0L) {
             wakeTokenState.longValue = token
         }
-        refreshTokenState.longValue = now
+        refreshTokenState.longValue = if (token != 0L) token else System.nanoTime()
     }
 
     override fun onDestroy() {
+        isAlive = false
         try {
             unregisterReceiver(wakeBroadcastReceiver)
         } catch (_: Exception) {
@@ -149,9 +156,6 @@ class LockScreenActivity : ComponentActivity() {
         finishNoAnim()
     }
 
-    /**
-     * Used when launching a system settings/alarm screen from a widget popup.
-     */
     private fun handleDismissForAction() {
         if (isPreviewMode) {
             finishNoAnim()
@@ -172,6 +176,7 @@ class LockScreenActivity : ComponentActivity() {
     }
 
     private fun finishNoAnim() {
+        isAlive = false
         finish()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
@@ -182,6 +187,8 @@ class LockScreenActivity : ComponentActivity() {
     }
 
     companion object {
+        @Volatile
+        var isAlive: Boolean = false
         const val EXTRA_WAKE_TOKEN = "extra_wake_token"
         const val EXTRA_IS_PREVIEW = "extra_is_preview"
     }

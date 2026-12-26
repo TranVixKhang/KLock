@@ -12,6 +12,12 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +54,7 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Checkbox
@@ -74,6 +81,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -95,6 +103,7 @@ import com.xiaomicalendar.lock.calendar.DeviceCalendar
 import com.xiaomicalendar.lock.data.AppSettings
 import com.xiaomicalendar.lock.data.AppThemeMode
 import com.xiaomicalendar.lock.data.DeviceInfoHelper
+import com.xiaomicalendar.lock.data.KLockRuntimeCache
 import com.xiaomicalendar.lock.data.SettingsRepository
 import com.xiaomicalendar.lock.lockscreen.LockScreenService
 import com.xiaomicalendar.lock.lockscreen.XiaomiHyperOsHelper
@@ -106,6 +115,7 @@ import com.xiaomicalendar.lock.ui.theme.LocalAuroraTokens
 import com.xiaomicalendar.lock.ui.theme.NunitoRoundedFamily
 import com.xiaomicalendar.lock.widget.LunarCalendarWidgetProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -207,18 +217,73 @@ fun MainAppScreen(
 
     // Real-time Calendar observer (syncs instantly whenever Google Calendar OR KLock changes!)
     val calPulse by calendarRepo.observeCalendarChanges().collectAsState(initial = 0L)
+    var isSyncingCloud by remember { mutableStateOf(false) }
+
+    // Keep RAM cache synced with latest settings & pre-blurred active wallpaper
+    LaunchedEffect(settings) {
+        KLockRuntimeCache.settings = settings
+        val activeUri = settings.slotUri(settings.activeSlotIndex)
+        if (!activeUri.isNullOrBlank()) {
+            KLockRuntimeCache.getOrComputeBleed(context, activeUri)
+        }
+    }
+
+    // Trigger Google Cloud Calendar sync once when opening KLock app (battery friendly)
+    LaunchedEffect(hasCalendarPerm) {
+        if (hasCalendarPerm) {
+            withContext(Dispatchers.IO) { calendarRepo.requestCloudSync() }
+            delay(1800L)
+            localRefreshKey++
+        }
+    }
+
+    fun triggerManualCloudSync() {
+        if (isSyncingCloud) return
+        if (!hasCalendarPerm) {
+            permissionLauncher.launch(
+                arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+            )
+            return
+        }
+        scope.launch {
+            isSyncingCloud = true
+            Toast.makeText(context, "Đang đồng bộ Google Calendar từ máy chủ...", Toast.LENGTH_SHORT).show()
+            withContext(Dispatchers.IO) { calendarRepo.requestCloudSync() }
+            localRefreshKey++
+            delay(1800L)
+            localRefreshKey++
+            delay(2200L)
+            localRefreshKey++
+            isSyncingCloud = false
+            Toast.makeText(context, "Đã cập nhật lịch xong ✓", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val spinTransition = rememberInfiniteTransition(label = "appSyncSpin")
+    val spinAngle by spinTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "appSyncAngle"
+    )
 
     LaunchedEffect(hasCalendarPerm, calPulse, localRefreshKey, settings.disabledCalendarIds, activeMonth) {
         if (hasCalendarPerm) {
             val loaded = withContext(Dispatchers.IO) {
                 val cals = calendarRepo.getDeviceCalendars()
                 val mEvs = calendarRepo.getEventsForMonth(activeMonth, settings.disabledCalendarIds)
-                val tCount = if (activeMonth == YearMonth.from(today)) {
-                    mEvs[today]?.size ?: 0
+                val thisMonth = YearMonth.from(today)
+                val currentMonthEvents = if (activeMonth == thisMonth) {
+                    mEvs
                 } else {
-                    calendarRepo.getEventsForMonth(YearMonth.from(today), settings.disabledCalendarIds)[today]?.size ?: 0
+                    calendarRepo.getEventsForMonth(thisMonth, settings.disabledCalendarIds)
                 }
-                Triple(cals, mEvs, tCount)
+                KLockRuntimeCache.eventsMonth = thisMonth
+                KLockRuntimeCache.eventsMap = currentMonthEvents
+                Triple(cals, mEvs, currentMonthEvents[today]?.size ?: 0)
             }
             deviceCalendars = loaded.first
             monthEvents = loaded.second
@@ -281,26 +346,51 @@ fun MainAppScreen(
                 }
                 if (activeTab == AuroraTab.CALENDAR) {
                     Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-                            .clickable {
-                                if (!hasWriteCalendarPerm) {
-                                    permissionLauncher.launch(
-                                        arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
-                                    )
-                                } else {
-                                    editingEvent = null
-                                    showEventDialog = true
-                                }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Thêm lịch", tint = Color.White, modifier = Modifier.size(15.dp))
-                        Text("Thêm lịch", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                                .clickable { triggerManualCloudSync() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Đồng bộ Google Calendar ngay",
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer {
+                                        rotationZ = if (isSyncingCloud) spinAngle else 0f
+                                    }
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                                .clickable {
+                                    if (!hasWriteCalendarPerm) {
+                                        permissionLauncher.launch(
+                                            arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                        )
+                                    } else {
+                                        editingEvent = null
+                                        showEventDialog = true
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Thêm lịch", tint = Color.White, modifier = Modifier.size(15.dp))
+                            Text("Thêm lịch", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                        }
                     }
                 } else {
                     val readiness = listOf(hasCalendarPerm, hasOverlayPerm, settings.lockScreenEnabled).count { it }
@@ -1241,6 +1331,30 @@ fun MainAppScreen(
                                             if (enabled) LockScreenService.start(context)
                                             else LockScreenService.stop(context)
                                         }
+                                    }
+                                )
+                            }
+                        }
+
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(tokens.cardBg)
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Chế độ nằm sẵn (Mở tức thì)", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                    Text("Chuẩn bị sẵn lúc tắt máy + Cache RAM để hiện ngay ~0ms trên máy yếu", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
+                                }
+                                Switch(
+                                    checked = settings.prestageEnabled,
+                                    onCheckedChange = { enabled ->
+                                        scope.launch { settingsRepository.setPrestageEnabled(enabled) }
                                     }
                                 )
                             }
