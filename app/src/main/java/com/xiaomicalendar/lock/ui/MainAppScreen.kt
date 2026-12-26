@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Checkbox
@@ -105,6 +106,7 @@ import com.xiaomicalendar.lock.data.AppThemeMode
 import com.xiaomicalendar.lock.data.DeviceInfoHelper
 import com.xiaomicalendar.lock.data.KLockRuntimeCache
 import com.xiaomicalendar.lock.data.SettingsRepository
+import com.xiaomicalendar.lock.iuh.IuhPortalActivity
 import com.xiaomicalendar.lock.lockscreen.LockScreenService
 import com.xiaomicalendar.lock.lockscreen.XiaomiHyperOsHelper
 import com.xiaomicalendar.lock.lunar.VietnameseLunarCalendar
@@ -346,12 +348,27 @@ fun MainAppScreen(
                 }
                 if (activeTab == AuroraTab.CALENDAR) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                                .clickable {
+                                    context.startActivity(Intent(context, IuhPortalActivity::class.java))
+                                }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.School, contentDescription = "Cổng IUH", tint = Color.White, modifier = Modifier.size(14.dp))
+                            Text("IUH", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                        }
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(31.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.18f))
                                 .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
@@ -384,12 +401,12 @@ fun MainAppScreen(
                                         showEventDialog = true
                                     }
                                 }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = "Thêm lịch", tint = Color.White, modifier = Modifier.size(15.dp))
-                            Text("Thêm lịch", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                            Text("Thêm", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
                         }
                     }
                 } else {
@@ -627,6 +644,44 @@ fun MainAppScreen(
                                     Text("Bấm để ghim ngay Widget Lịch Âm Dương VN ra màn chính", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
                                 }
                                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CoolPalette.Cobalt)
+                            }
+                        }
+
+                        item {
+                            // IUH Student Portal (sv.iuh.edu.vn) 16-Week Sync Card
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(tokens.cardBg)
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
+                                    .clickable {
+                                        if (!hasCalendarPerm || !hasWriteCalendarPerm) {
+                                            permissionLauncher.launch(
+                                                arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                            )
+                                        } else {
+                                            context.startActivity(Intent(context, IuhPortalActivity::class.java))
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(listOf(Color(0xFF10B981), Color(0xFF0D9488)))),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.School, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Cổng Sinh Viên IUH (sv.iuh.edu.vn)", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                    Text("Lưu phiên web & đồng bộ lịch học/thi 16 tuần vào Google Calendar", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
+                                }
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color(0xFF0D9488))
                             }
                         }
 

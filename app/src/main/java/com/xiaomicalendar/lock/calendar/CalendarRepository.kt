@@ -13,6 +13,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
+import com.xiaomicalendar.lock.iuh.IuhParsedSession
+import com.xiaomicalendar.lock.iuh.IuhScheduleParser
+import com.xiaomicalendar.lock.iuh.IuhSyncSummary
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -406,6 +409,137 @@ class CalendarRepository(private val context: Context) {
         } catch (_: Exception) {
             false
         }
+    }
+
+    /**
+     * Reconciles parsed IUH sessions across [startDate..endDate] into the target Google Calendar:
+     * - Updates room/time/description for existing [KLock-IUH] events if changed.
+     * - Deletes stale [KLock-IUH] events that were cancelled/suspended (never touches personal events).
+     * - Skips inserting if an external event on the same date & start time already matches the subject.
+     * - Creates events without automatic reminders (per user preference) and triggers cloud sync.
+     */
+    fun syncIuhSchedule(
+        calendarId: Long,
+        startDate: LocalDate,
+        endDate: LocalDate,
+        weeksScanned: Int,
+        parsedSessions: List<IuhParsedSession>
+    ): IuhSyncSummary {
+        if (!hasCalendarPermission() || !hasWriteCalendarPermission() || calendarId < 0L) {
+            return IuhSyncSummary(weeksScanned, 0, 0, 0, 0)
+        }
+
+        val zone = ZoneId.systemDefault()
+        val rangeStart = startDate.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val rangeEnd = endDate.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
+
+        val existingByDate = queryInstancesRange(
+            rangeStart = rangeStart,
+            rangeEnd = rangeEnd,
+            disabledCalendarIds = emptySet(),
+            dateFilter = { !it.isBefore(startDate) && !it.isAfter(endDate) }
+        )
+
+        val existingInTarget = existingByDate.values.flatten().filter { it.calendarId == calendarId }
+        val existingKlock = existingInTarget.filter {
+            it.description.contains(IuhParsedSession.KLOCK_IUH_MARKER)
+        }.toMutableList()
+        val existingExternal = existingInTarget.filter {
+            !it.description.contains(IuhParsedSession.KLOCK_IUH_MARKER)
+        }
+
+        // Deduplicate parsed sessions in case two consecutive week scrapes overlapped
+        val uniqueSessions = parsedSessions.distinctBy {
+            "${it.date}_${it.startHour}:${it.startMinute}_${IuhScheduleParser.normalizeSubjectForDedup(it.subjectName)}"
+        }
+
+        val matchedKlockIds = HashSet<Long>()
+        var added = 0
+        var updated = 0
+        var skippedDuplicates = 0
+
+        for (s in uniqueSessions) {
+            val normSubj = IuhScheduleParser.normalizeSubjectForDedup(s.subjectName)
+            val targetTitle = s.formattedTitle
+            val targetDesc = s.buildDescription()
+            val targetStartMs = s.date.atTime(s.startHour, s.startMinute).atZone(zone).toInstant().toEpochMilli()
+            val targetEndMs = s.date.atTime(s.endHour, s.endMinute).atZone(zone).toInstant().toEpochMilli()
+
+            // 1. Check existing [KLock-IUH] event on same date + same subject (or same start time)
+            val klockMatch = existingKlock.firstOrNull { ev ->
+                ev.eventId !in matchedKlockIds &&
+                    ev.date == s.date &&
+                    IuhScheduleParser.normalizeSubjectForDedup(ev.title) == normSubj
+            }
+            if (klockMatch != null) {
+                matchedKlockIds.add(klockMatch.eventId)
+                val changed = klockMatch.title != targetTitle ||
+                    klockMatch.location != s.room ||
+                    klockMatch.description != targetDesc ||
+                    klockMatch.startMillis != targetStartMs ||
+                    klockMatch.endMillis != targetEndMs
+                if (changed) {
+                    val ok = updateEvent(
+                        eventId = klockMatch.eventId,
+                        calendarId = calendarId,
+                        title = targetTitle,
+                        description = targetDesc,
+                        location = s.room,
+                        date = s.date,
+                        startHour = s.startHour,
+                        startMinute = s.startMinute,
+                        endHour = s.endHour,
+                        endMinute = s.endMinute,
+                        allDay = false
+                    )
+                    if (ok) updated++
+                }
+                continue
+            }
+
+            // 2. Check existing external event (e.g. older [Lý thuyết] import) on same date & overlapping start (~30 min window)
+            val externalDup = existingExternal.any { ev ->
+                ev.date == s.date &&
+                    kotlin.math.abs(ev.startMillis - targetStartMs) <= 30 * 60 * 1000L &&
+                    IuhScheduleParser.normalizeSubjectForDedup(ev.title) == normSubj
+            }
+            if (externalDup) {
+                skippedDuplicates++
+                continue
+            }
+
+            // 3. Insert new IUH event (no reminder)
+            val newId = insertEvent(
+                calendarId = calendarId,
+                title = targetTitle,
+                description = targetDesc,
+                location = s.room,
+                date = s.date,
+                startHour = s.startHour,
+                startMinute = s.startMinute,
+                endHour = s.endHour,
+                endMinute = s.endMinute,
+                allDay = false
+            )
+            if (newId != null) added++
+        }
+
+        // 4. Delete stale [KLock-IUH] events in [startDate..endDate] that are no longer on IUH portal (e.g., suspended)
+        var deleted = 0
+        for (ev in existingKlock) {
+            if (ev.eventId !in matchedKlockIds) {
+                if (deleteEvent(ev.eventId)) deleted++
+            }
+        }
+
+        requestCloudSync()
+        return IuhSyncSummary(
+            weeksScanned = weeksScanned,
+            added = added,
+            updated = updated,
+            deleted = deleted,
+            skippedDuplicates = skippedDuplicates
+        )
     }
 
     private fun buildEventValues(

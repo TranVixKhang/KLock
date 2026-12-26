@@ -52,6 +52,13 @@
             android:theme="@style/Theme.XiaomiCalendarLock.LockScreen"
             tools:ignore="LockedOrientationActivity" />
 
+        <!-- Persistent WebView Portal for IUH (sv.iuh.edu.vn) 16-Week Schedule Sync -->
+        <activity
+            android:name=".iuh.IuhPortalActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Background Foreground Service listening for screen wake + Google Calendar updates -->
         <service
             android:name=".lockscreen.LockScreenService"
