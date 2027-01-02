@@ -4,375 +4,204 @@ import kotlin.random.Random
 
 data class MotivationalQuote(
     val text: String,
-    val author: String
+    val author: String = ""
 )
 
 object MotivationalQuotes {
 
     val all: List<MotivationalQuote> = listOf(
-        // Vietnamese curated quotes (65)
-        MotivationalQuote(
-            text = "Đường đi khó không khó vì ngăn sông cách núi, mà khó vì lòng người ngại núi e sông.",
-            author = "Nguyễn Bá Học"
-        ),
-        MotivationalQuote(
-            text = "Không có việc gì khó, chỉ sợ lòng không bền.",
-            author = "Hồ Chí Minh"
-        ),
-        MotivationalQuote(
-            text = "Đời phải trải qua giông tố nhưng không được cúi đầu trước giông tố.",
-            author = "Đặng Thùy Trâm"
-        ),
-        MotivationalQuote(
-            text = "Hiền tài là nguyên khí của quốc gia.",
-            author = "Thân Nhân Trung"
-        ),
-        MotivationalQuote(
-            text = "Thiện căn ở tại lòng ta, chữ tâm kia mới bằng ba chữ tài.",
-            author = "Nguyễn Du"
-        ),
-        MotivationalQuote(
-            text = "Sống là cho, đâu chỉ nhận riêng mình.",
-            author = "Tố Hữu"
-        ),
-        MotivationalQuote(
-            text = "Sống trong đời sống cần có một tấm lòng.",
-            author = "Trịnh Công Sơn"
-        ),
-        MotivationalQuote(
-            text = "Mỗi ngày tôi chọn một niềm vui, chọn những bông hoa và những nụ cười.",
-            author = "Trịnh Công Sơn"
-        ),
-        MotivationalQuote(
-            text = "Mỉm cười, hít thở và đi thật chậm.",
-            author = "Thích Nhất Hạnh"
-        ),
-        MotivationalQuote(
-            text = "Không có bùn thì làm sao có hoa sen.",
-            author = "Thích Nhất Hạnh"
-        ),
-        MotivationalQuote(
-            text = "Hạnh phúc không phải là đích đến, mà là con đường ta đang đi.",
-            author = "Thích Nhất Hạnh"
-        ),
-        MotivationalQuote(
-            text = "Có công mài sắt, có ngày nên kim.",
-            author = "Tục ngữ Việt Nam"
-        ),
-        MotivationalQuote(
-            text = "Thất bại là mẹ thành công.",
-            author = "Tục ngữ Việt Nam"
-        ),
-        MotivationalQuote(
-            text = "Lửa thử vàng, gian nan thử sức.",
-            author = "Tục ngữ Việt Nam"
-        ),
-        MotivationalQuote(
-            text = "Chớ thấy sóng cả mà ngã tay chèo.",
-            author = "Tục ngữ Việt Nam"
-        ),
-        MotivationalQuote(
-            text = "Đi một ngày đàng, học một sàng khôn.",
-            author = "Tục ngữ Việt Nam"
-        ),
-        MotivationalQuote(
-            text = "Kiến tha lâu cũng đầy tổ.",
-            author = "Tục ngữ Việt Nam"
-        ),
-        MotivationalQuote(
-            text = "Một cây làm chẳng nên non, ba cây chụm lại nên hòn núi cao.",
-            author = "Ca dao Việt Nam"
-        ),
-        MotivationalQuote(
-            text = "Chớ than phận khó ai ơi, còn da lông mọc, còn chồi nảy cây.",
-            author = "Ca dao Việt Nam"
-        ),
-        MotivationalQuote(
-            text = "Học, học nữa, học mãi.",
-            author = "V.I. Lenin"
-        ),
-        MotivationalQuote(
-            text = "Hành trình vạn dặm bắt đầu từ một bước chân.",
-            author = "Lão Tử"
-        ),
-        MotivationalQuote(
-            text = "Biết người là trí, biết mình mới là sáng.",
-            author = "Lão Tử"
-        ),
-        MotivationalQuote(
-            text = "Thắng người là có sức, thắng mình mới thật sự mạnh.",
-            author = "Lão Tử"
-        ),
-        MotivationalQuote(
-            text = "Không quan trọng bạn đi chậm thế nào, miễn là bạn không dừng lại.",
-            author = "Khổng Tử"
-        ),
-        MotivationalQuote(
-            text = "Học mà không suy nghĩ thì vô ích, suy nghĩ mà không học thì nguy hiểm.",
-            author = "Khổng Tử"
-        ),
-        MotivationalQuote(
-            text = "Trên đời vốn làm gì có đường, người ta đi mãi thì thành đường thôi.",
-            author = "Lỗ Tấn"
-        ),
-        MotivationalQuote(
-            text = "Ngã bảy lần, đứng dậy tám lần.",
-            author = "Ngạn ngữ Nhật Bản"
-        ),
-        MotivationalQuote(
-            text = "Muốn đi nhanh hãy đi một mình, muốn đi xa hãy đi cùng nhau.",
-            author = "Ngạn ngữ châu Phi"
-        ),
-        MotivationalQuote(
-            text = "Thời điểm tốt nhất để trồng cây là 20 năm trước. Thời điểm tốt thứ hai là hôm nay.",
-            author = "Ngạn ngữ Trung Hoa"
-        ),
-        MotivationalQuote(
-            text = "Đừng sợ đi chậm, chỉ sợ đứng yên.",
-            author = "Ngạn ngữ Trung Hoa"
-        ),
-        MotivationalQuote(
-            text = "Nước nhỏ giọt lâu ngày xuyên thủng đá không phải nhờ sức mạnh, mà nhờ bền bỉ.",
-            author = "Ovid"
-        ),
-        MotivationalQuote(
-            text = "Không phải vì khó mà ta không dám, chính vì ta không dám nên mới thành khó.",
-            author = "Seneca"
-        ),
-        MotivationalQuote(
-            text = "Ta thường đau khổ trong tưởng tượng nhiều hơn là trong thực tế.",
-            author = "Seneca"
-        ),
-        MotivationalQuote(
-            text = "Lãng phí cuộc đời là khi ta cứ mãi trì hoãn việc sống.",
-            author = "Seneca"
-        ),
-        MotivationalQuote(
-            text = "Hạnh phúc của cuộc đời bạn phụ thuộc vào chất lượng suy nghĩ của bạn.",
-            author = "Marcus Aurelius"
-        ),
-        MotivationalQuote(
-            text = "Chướng ngại trên đường đi sẽ trở thành chính con đường.",
-            author = "Marcus Aurelius"
-        ),
-        MotivationalQuote(
-            text = "Bạn có quyền năng với tâm trí mình, chứ không phải với sự việc bên ngoài.",
-            author = "Marcus Aurelius"
-        ),
-        MotivationalQuote(
-            text = "Chúng ta là những gì ta lặp đi lặp lại. Vì vậy, sự xuất sắc là một thói quen.",
-            author = "Will Durant"
-        ),
-        MotivationalQuote(
-            text = "Cội rễ của học vấn thì đắng cay, nhưng hoa trái lại vô cùng ngọt ngào.",
-            author = "Aristotle"
-        ),
-        MotivationalQuote(
-            text = "Đừng cố trở thành người thành công, hãy cố trở thành người có giá trị.",
-            author = "Albert Einstein"
-        ),
-        MotivationalQuote(
-            text = "Giữa lòng khó khăn luôn ẩn chứa cơ hội.",
-            author = "Albert Einstein"
-        ),
-        MotivationalQuote(
-            text = "Trí tưởng tượng quan trọng hơn kiến thức.",
-            author = "Albert Einstein"
-        ),
-        MotivationalQuote(
-            text = "Cuộc sống giống như đi xe đạp: để giữ thăng bằng, bạn phải tiếp tục tiến về phía trước.",
-            author = "Albert Einstein"
-        ),
-        MotivationalQuote(
-            text = "Thiên tài là 1% cảm hứng và 99% mồ hôi.",
-            author = "Thomas Edison"
-        ),
-        MotivationalQuote(
-            text = "Tôi không thất bại. Tôi chỉ vừa tìm ra 10.000 cách không hiệu quả.",
-            author = "Thomas Edison"
-        ),
-        MotivationalQuote(
-            text = "Mọi việc đều có vẻ bất khả thi cho đến khi nó được hoàn thành.",
-            author = "Nelson Mandela"
-        ),
-        MotivationalQuote(
-            text = "Giáo dục là vũ khí mạnh nhất mà bạn có thể dùng để thay đổi thế giới.",
-            author = "Nelson Mandela"
-        ),
-        MotivationalQuote(
-            text = "Tôi không sợ người luyện 10.000 cú đá một lần, chỉ sợ người luyện một cú đá 10.000 lần.",
-            author = "Lý Tiểu Long"
-        ),
-        MotivationalQuote(
-            text = "Hãy như nước, bạn của tôi.",
-            author = "Lý Tiểu Long"
-        ),
-        MotivationalQuote(
-            text = "Khi bạn thực sự khao khát điều gì, cả vũ trụ sẽ hợp lực giúp bạn đạt được.",
-            author = "Paulo Coelho"
-        ),
-        MotivationalQuote(
-            text = "Điều cốt yếu thì vô hình trước mắt thường, người ta chỉ thấy rõ bằng trái tim.",
-            author = "Antoine de Saint-Exupéry"
-        ),
-        MotivationalQuote(
-            text = "Nếu bạn có thể mơ ước về nó, bạn có thể làm được nó.",
-            author = "Walt Disney"
-        ),
-        MotivationalQuote(
-            text = "Cách để bắt đầu là ngừng nói và bắt tay vào làm.",
-            author = "Walt Disney"
-        ),
-        MotivationalQuote(
-            text = "Bí quyết tiến về phía trước là hãy bắt đầu ngay.",
-            author = "Mark Twain"
-        ),
-        MotivationalQuote(
-            text = "Lòng can đảm là chế ngự nỗi sợ, chứ không phải không biết sợ.",
-            author = "Mark Twain"
-        ),
-        MotivationalQuote(
-            text = "Hãy là sự thay đổi mà bạn muốn nhìn thấy trên thế giới này.",
-            author = "Mahatma Gandhi"
-        ),
-        MotivationalQuote(
-            text = "Sống như thể ngày mai bạn sẽ chết. Học như thể bạn sẽ sống mãi mãi.",
-            author = "Mahatma Gandhi"
-        ),
-        MotivationalQuote(
-            text = "Điều gì không quật ngã được tôi sẽ làm tôi mạnh mẽ hơn.",
-            author = "Friedrich Nietzsche"
-        ),
-        MotivationalQuote(
-            text = "Người có lý do để sống có thể chịu đựng hầu như mọi nghịch cảnh.",
-            author = "Friedrich Nietzsche"
-        ),
-        MotivationalQuote(
-            text = "Đau đớn là điều không thể tránh khỏi, nhưng đau khổ là một sự lựa chọn.",
-            author = "Haruki Murakami"
-        ),
-        MotivationalQuote(
-            text = "Ngay cả đêm tối nhất rồi cũng sẽ kết thúc và mặt trời sẽ lại mọc.",
-            author = "Victor Hugo"
-        ),
-        MotivationalQuote(
-            text = "Vết thương là nơi ánh sáng chiếu vào trong bạn.",
-            author = "Rumi"
-        ),
-        MotivationalQuote(
-            text = "Bạn không thể điều khiển hướng gió, nhưng bạn có thể điều chỉnh cánh buồm.",
-            author = "Jimmy Dean"
-        ),
-        MotivationalQuote(
-            text = "Tương lai thuộc về những ai tin vào vẻ đẹp của giấc mơ mình.",
-            author = "Eleanor Roosevelt"
-        ),
-        MotivationalQuote(
-            text = "Đầu tư vào tri thức luôn mang lại lợi nhuận cao nhất.",
-            author = "Benjamin Franklin"
-        ),
+        // PHẦN 1: CÁC CÂU NÓI RÚT GỌN TỪ 4 AUDIO
+        // --- Audio 1: Chọn sai thì cũng đã chọn rồi ---
+        MotivationalQuote("Chọn sai thì cũng đã chọn rồi. Đừng lật lại trang cũ rồi tự hỏi \"giá như\"."),
+        MotivationalQuote("Chữ \"giá như\" chưa từng đưa ai quay về, nó chỉ giữ bạn đứng mãi một chỗ."),
+        MotivationalQuote("Không ai đi hết đời mà chưa từng chọn nhầm, cũng chẳng ai được quay về với cái đầu của hôm nay."),
+        MotivationalQuote("Sai thì xuống ở ga tiếp theo, lạc thì hỏi đường, mệt thì ngồi nghỉ sân ga một lúc."),
+        MotivationalQuote("Đừng bắt bạn của ngày xưa chịu tội vì một điều khi ấy bạn chưa thể biết."),
+        MotivationalQuote("Thứ bản thân ngày xưa cần không phải lời phán xét, mà là một cái ôm: \"Không sao đâu, mình đi tiếp thôi.\""),
+        MotivationalQuote("Có những chuyến đi nhầm lại đưa ta qua những nơi mà đi đúng đường chẳng bao giờ thấy."),
+        MotivationalQuote("Tay cầm tấm vé đã lỡ, đừng khóc vì chuyến tàu đã đi. Nhìn lên bảng giờ đi, chuyến tiếp theo vẫn còn."),
+        // --- Audio 2: Hãy giỏi đến mức chẳng cần giới thiệu ---
+        MotivationalQuote("Hãy giỏi đến mức chẳng cần giới thiệu, để cái tên của bạn tự trở thành lời giới thiệu."),
+        MotivationalQuote("Thế giới không trả công cho câu chuyện bạn kể, chỉ trả công cho vấn đề bạn giải quyết được."),
+        MotivationalQuote("Thứ duy nhất không biết nói dối chính là độ bền của những gì bạn tạo ra."),
+        MotivationalQuote("Im lặng tích lũy không phải đứng ngoài cuộc, mà là giữ năng lượng cho đúng chỗ cần dùng."),
+        MotivationalQuote("Kệ người khác làm đẹp phần vỏ, bạn cứ mài giũa những chi tiết ít ai để mắt tới."),
+        MotivationalQuote("Chất lượng công việc sẽ khiến người ta tự khắc chừa lại một khoảng trống và chờ bạn bước vào."),
+        MotivationalQuote("Sự điềm tĩnh của người có thực lực tự thân nó đã là một sức nặng rất riêng."),
+        // --- Audio 3: Mong rằng sau này giữa biển người ---
+        MotivationalQuote("Mong sau này gặp lại nhau ai cũng trọn vẹn một đời, đừng như chúng ta năm đó, nửa vời nửa đoạn."),
+        MotivationalQuote("Thời gian làm mờ mọi thứ, nhưng có những đoạn im lặng chỉ đổi hình dáng thành vết nứt mảnh ở đáy lòng."),
+        MotivationalQuote("Chúc người kia đủ đầy là cách đẹp nhất để trả lại tự do cho ký ức của chính mình."),
+        MotivationalQuote("Có những cuộc gặp gỡ như cơn mưa rào: mát thật đấy, nhưng chẳng đủ lâu để ở lại làm mùa."),
+        MotivationalQuote("Có những thứ sinh ra chỉ để đi qua, dạy ta biết rung động rồi học cách đứng yên khi gió đổi chiều."),
+        MotivationalQuote("Sau này vô tình lướt qua nhau, chỉ cần gật đầu nhẹ, không còn cay đắng, cũng chẳng nợ nần."),
+        // --- Audio 4: Thuở thiếu thời ---
+        MotivationalQuote("Thuở thiếu thời đừng gặp người quá xuất sắc, kẻo phần đời còn lại cứ vấn vương mãi không thôi."),
+        MotivationalQuote("Người đến sau dù tốt đến đâu vẫn bị đặt cạnh hình bóng cũ, vì ký ức luôn được tô sáng hơn thực tại."),
+        MotivationalQuote("Thứ khiến ta vấn vương không hẳn là một người, mà là chính mình năm đó: ngây ngô, dám thương."),
+        MotivationalQuote("Thương một người đôi khi là thương cả một thời tuổi trẻ không trở lại."),
+        MotivationalQuote("Người cũ là một chương đẹp, không phải thước đo cho những chương sau."),
+        MotivationalQuote("Cất bóng hình năm ấy vào một góc tuổi trẻ, để tim được rung động lại theo cách khác, với người khác."),
+        MotivationalQuote("Bạn không chậm trễ, bạn không hỏng, bạn vẫn đang trở thành."),
 
-        // Classic English quotes (25)
-        MotivationalQuote(
-            text = "Stay hungry, stay foolish.",
-            author = "Steve Jobs"
-        ),
-        MotivationalQuote(
-            text = "The only way to do great work is to love what you do.",
-            author = "Steve Jobs"
-        ),
-        MotivationalQuote(
-            text = "Simplicity is the ultimate sophistication.",
-            author = "Leonardo da Vinci"
-        ),
-        MotivationalQuote(
-            text = "Whether you think you can, or you think you can't—you're right.",
-            author = "Henry Ford"
-        ),
-        MotivationalQuote(
-            text = "Action is the foundational key to all success.",
-            author = "Pablo Picasso"
-        ),
-        MotivationalQuote(
-            text = "Done is better than perfect.",
-            author = "Sheryl Sandberg"
-        ),
-        MotivationalQuote(
-            text = "Do what you can, with what you have, where you are.",
-            author = "Theodore Roosevelt"
-        ),
-        MotivationalQuote(
-            text = "Believe you can and you're halfway there.",
-            author = "Theodore Roosevelt"
-        ),
-        MotivationalQuote(
-            text = "The best way to predict the future is to invent it.",
-            author = "Alan Kay"
-        ),
-        MotivationalQuote(
-            text = "Nothing will work unless you do.",
-            author = "Maya Angelou"
-        ),
-        MotivationalQuote(
-            text = "Dream big and dare to fail.",
-            author = "Norman Vaughan"
-        ),
-        MotivationalQuote(
-            text = "Well begun is half done.",
-            author = "Aristotle"
-        ),
-        MotivationalQuote(
-            text = "Discipline equals freedom.",
-            author = "Jocko Willink"
-        ),
-        MotivationalQuote(
-            text = "Small daily improvements over time lead to stunning results.",
-            author = "Robin Sharma"
-        ),
-        MotivationalQuote(
-            text = "You miss 100% of the shots you don't take.",
-            author = "Wayne Gretzky"
-        ),
-        MotivationalQuote(
-            text = "Turn your wounds into wisdom.",
-            author = "Oprah Winfrey"
-        ),
-        MotivationalQuote(
-            text = "Everything you've ever wanted is sitting on the other side of fear.",
-            author = "George Addair"
-        ),
-        MotivationalQuote(
-            text = "The only limit to our realization of tomorrow is our doubts of today.",
-            author = "Franklin D. Roosevelt"
-        ),
-        MotivationalQuote(
-            text = "Focus on being productive instead of busy.",
-            author = "Tim Ferriss"
-        ),
-        MotivationalQuote(
-            text = "What we think, we become.",
-            author = "Buddha"
-        ),
-        MotivationalQuote(
-            text = "Keep your face always toward the sunshine—and shadows will fall behind you.",
-            author = "Walt Whitman"
-        ),
-        MotivationalQuote(
-            text = "Courage is grace under pressure.",
-            author = "Ernest Hemingway"
-        ),
-        MotivationalQuote(
-            text = "Fortune favors the bold.",
-            author = "Virgil"
-        ),
-        MotivationalQuote(
-            text = "Make each day your masterpiece.",
-            author = "John Wooden"
-        ),
-        MotivationalQuote(
-            text = "The harder I work, the luckier I get.",
-            author = "Gary Player"
-        )
+        // PHẦN 2: 100 CÂU NÓI CHỮA LÀNH & ĐỘNG LỰC (BẢN RÚT GỌN)
+        // --- Bao dung với chính mình ---
+        MotivationalQuote("Đừng trách bạn của ngày xưa, bài học hôm nay được trả giá bằng sự ngây ngô ngày đó."),
+        MotivationalQuote("Đường vòng không phải đường cụt, chỉ là có thêm vài cảnh đẹp dọc đường."),
+        MotivationalQuote("Đừng xé cả cuốn sách chỉ vì viết sai một dòng."),
+        MotivationalQuote("Ngã ở đâu thì nghỉ ở đó một chút cho đỡ đau rồi hẳn đứng dậy."),
+        MotivationalQuote("Trưởng thành là ngừng đổ lỗi cho hoàn cảnh và ngừng hành hạ chính mình."),
+        MotivationalQuote("Có những quyết định tưởng là sai, nhưng lại mở ra phiên bản tốt nhất của bạn."),
+        MotivationalQuote("Quá khứ là nơi để tham khảo, không phải nơi để định cư."),
+        MotivationalQuote("Một vết nứt trên chiếc bình không làm mất đi vẻ đẹp của những bông hoa bên trong."),
+        MotivationalQuote("Mệt rồi thì dừng lại uống ngụm nước, cuộc đời này không có còi báo hết giờ."),
+        MotivationalQuote("Thứ nặng nhất không phải ngày mai, mà là chiếc balo chứa đầy tiếc nuối ngày hôm qua."),
+        MotivationalQuote("Đừng đếm số lần vấp ngã, hãy đếm số lần bạn tự phủi bụi bước tiếp."),
+        MotivationalQuote("Tha thứ cho chính mình là chìa khóa đầu tiên của sự bình yên."),
+        MotivationalQuote("Cơn bão đi qua không phải để phá hủy, mà để dọn sạch thứ không thuộc về bạn."),
+        MotivationalQuote("Hôm nay bạn đã làm tốt nhất có thể rồi, đừng khắt khe với mình quá."),
+        MotivationalQuote("Thôi đòi hỏi mọi thứ đúng kịch bản, bạn mới bắt đầu thực sự sống."),
+        MotivationalQuote("Một chương buồn không có nghĩa là cả câu chuyện kết thúc trong bi kịch."),
+        MotivationalQuote("Đừng hoảng loạn khi thấy trống trải, cây cũng có mùa rụng lá để đón mầm xanh mới."),
+        MotivationalQuote("Đừng dùng tiêu chuẩn tuổi 30 để phán xét lựa chọn của tuổi 20."),
+        MotivationalQuote("Cảm thấy chơi vơi chỉ chứng tỏ bạn đang rời khỏi vùng an toàn cũ."),
+        MotivationalQuote("Hãy đối xử với mình dịu dàng như cách bạn vỗ về một người bạn đang tổn thương."),
+        // --- Thực lực & Kỷ luật ---
+        MotivationalQuote("Đừng vội khoe khi cây chưa bén rễ, gió nhẹ cũng đủ làm đổ."),
+        MotivationalQuote("Người có thực lực không cần hét to, sự hiện diện của họ tự có trọng lượng."),
+        MotivationalQuote("Thời gian giải thích với người không hiểu mình, đủ để bạn tiến thêm ba bước."),
+        MotivationalQuote("Lời nói có thể lừa dối, nhưng kết quả của sự bền bỉ thì không bao giờ."),
+        MotivationalQuote("Làm việc trong im lặng, để thành quả tự cất tiếng nói."),
+        MotivationalQuote("Đôi khi cần biến mất một thời gian, không phải trốn chạy mà để tái tạo chính mình."),
+        MotivationalQuote("Kỷ luật là cây cầu duy nhất nối ước mơ với thực tế."),
+        MotivationalQuote("Đừng sợ đi chậm, chỉ sợ đứng yên mà cứ tưởng mình đang tiến lên."),
+        MotivationalQuote("Phần thưởng lớn nhất của kiên trì là con người bạn trở thành sau quá trình đó."),
+        MotivationalQuote("Chưa có chỗ đứng thì tự đóng lấy một chiếc ghế bằng kỹ năng của mình."),
+        MotivationalQuote("Người thực sự giỏi thường rất ít khi nói mình giỏi đến đâu."),
+        MotivationalQuote("Đầu tư vào trí tuệ là khoản đầu tư duy nhất không bao giờ mất giá."),
+        MotivationalQuote("Đừng so chương 1 của mình với chương 20 của người khác."),
+        MotivationalQuote("Chất lượng sống tỷ lệ thuận với số cuộc trò chuyện vô bổ bạn dám từ chối."),
+        MotivationalQuote("Mài giũa bản thân đủ sắc, cơ hội sẽ tự tìm đến gõ cửa."),
+        MotivationalQuote("Sự ồn ào thường che giấu nội tâm rỗng. Người sâu sắc luôn thích tĩnh lặng."),
+        MotivationalQuote("Thành công đến từ việc làm tốt những điều nhỏ nhặt lặp lại mỗi ngày."),
+        MotivationalQuote("Đừng tìm sự công nhận từ người không đi chung con đường với bạn."),
+        MotivationalQuote("Nỗi đau kỷ luật nặng vài gam, nỗi đau hối tiếc nặng hàng tấn."),
+        MotivationalQuote("Hãy làm tốt đến mức không ai có thể phớt lờ bạn được nữa."),
+        // --- Tình cảm & Buông bỏ ---
+        MotivationalQuote("Buông tay không phải thua cuộc, chỉ là đã đi hết đoạn đường cần đi chung."),
+        MotivationalQuote("Có người đến chỉ để dạy bạn cách yêu, không phải để ở lại đến cuối đời."),
+        MotivationalQuote("Đừng cố giữ cốc nước nóng khi tay đã phồng rộp. Buông ra đau một chút, giữ lại đau mãi mãi."),
+        MotivationalQuote("Người muốn ở lại sẽ không bao giờ để bạn phải đoán vị trí của mình."),
+        MotivationalQuote("Im lặng đôi khi là câu trả lời rõ ràng nhất rồi."),
+        MotivationalQuote("Trưởng thành là chúc phúc thật lòng cho người từng làm mình đau rồi bước tiếp."),
+        MotivationalQuote("Đừng biến một trạm dừng chân thành điểm đến cuối cùng."),
+        MotivationalQuote("Bình yên bắt đầu khi bạn ngừng mong đợi bất cứ điều gì từ người cũ."),
+        MotivationalQuote("Ký ức đẹp nhất là khi được cất gọn, không mang ra so sánh với hiện tại."),
+        MotivationalQuote("Có những lời xin lỗi chẳng bao giờ đến, nhưng bạn vẫn có thể tự khép cửa bước đi."),
+        MotivationalQuote("Yêu đúng người là thấy mình tốt hơn, không phải thấy mình nhỏ bé mỗi ngày."),
+        MotivationalQuote("Đừng cố sửa một mối quan hệ khi chỉ có một mình bạn cầm búa và đinh."),
+        MotivationalQuote("Thời gian không xóa ký ức, chỉ dạy ta sống chung với nó mà không còn nhói đau."),
+        MotivationalQuote("Người phù hợp sẽ đến khi bạn ngừng vội vã và biết tự làm mình hạnh phúc."),
+        MotivationalQuote("Đừng vì sợ cô đơn mà nắm đại một bàn tay không đủ ấm."),
+        MotivationalQuote("Gặp đúng người là may mắn, gặp sai người là bài học. Đằng nào cũng lãi."),
+        MotivationalQuote("Chia tay không phải vì bạn chưa đủ tốt, chỉ là hết chung tần số."),
+        MotivationalQuote("Đừng lôi chuyện cũ ra làm rách lại những vết thương đang lên da non."),
+        MotivationalQuote("Sự rời đi của một người đôi khi là cách cuộc đời bảo vệ bạn."),
+        MotivationalQuote("Chữa lành là khi nhắc lại tên họ, tim bạn vẫn đập đều nhịp."),
+        // --- Nhịp độ cuộc sống ---
+        MotivationalQuote("Mỗi loài hoa có mùa nở riêng, đừng trách mình chưa nở giữa mùa đông."),
+        MotivationalQuote("Mặt trời và mặt trăng không so sánh nhau, mỗi thứ đều tỏa sáng đúng giờ của nó."),
+        MotivationalQuote("Chậm lại một chút không có nghĩa là bị bỏ lại phía sau."),
+        MotivationalQuote("Đừng để tiếng ồn thế giới át đi tiếng nói bên trong bạn."),
+        MotivationalQuote("Hạnh phúc đôi khi chỉ là tách trà nóng vào một sáng bình yên."),
+        MotivationalQuote("Không cần chạy theo nhịp thế giới, giữ vững nhịp thở của mình là đủ."),
+        MotivationalQuote("Có những ngày chỉ cần sống sót qua hết ngày và ngủ ngon đã là thành công."),
+        MotivationalQuote("Đời không phải cuộc đua về đích trước, mà là chuyến đi xem ai ngắm được nhiều cảnh đẹp hơn."),
+        MotivationalQuote("Tự do lớn nhất là ngừng sống để làm vừa lòng kỳ vọng của người khác."),
+        MotivationalQuote("Đừng lo cho ngã rẽ chưa tới, đến nơi khắc biết đi hướng nào."),
+        MotivationalQuote("Sống như dòng nước: mềm mại trước vật cản, nhưng đủ bền để bào mòn đá."),
+        MotivationalQuote("Giá trị của bạn nằm ở cách bạn tự tôn trọng mình khi ở một mình."),
+        MotivationalQuote("Mọi thứ rồi sẽ ổn. Nếu chưa ổn, nghĩa là chưa phải kết thúc."),
+        MotivationalQuote("Bạn của 5 năm nữa sẽ rất biết ơn bạn hôm nay vì đã không bỏ cuộc."),
+        MotivationalQuote("Đừng sợ bóng tối, chỉ trong bóng tối mới thấy rõ những vì sao."),
+        MotivationalQuote("Hãy sống sao để khi nhìn lại, ta cười vì đã dám thử chứ không tiếc vì quá sợ."),
+        MotivationalQuote("Thay đổi lớn luôn bắt đầu từ những quyết định nhỏ lặp lại mỗi ngày."),
+        MotivationalQuote("Giữ cho tâm hồn một khoảng sân nhỏ, không cho rác rưởi và ồn ào bước vào."),
+        MotivationalQuote("Đừng đợi sẵn sàng mới bắt đầu, chẳng có thời điểm nào hoàn hảo tuyệt đối."),
+        MotivationalQuote("Điềm tĩnh trước sóng gió là món trang sức đắt giá nhất của thời gian."),
+        // --- Siêu ngắn làm caption ---
+        MotivationalQuote("Ít nói lại, làm nhiều hơn, để thời gian trả lời."),
+        MotivationalQuote("Không vội vã, không so sánh, thong dong mà trở thành."),
+        MotivationalQuote("Mọi vết xước đều là nơi ánh sáng đi vào."),
+        MotivationalQuote("Giữ lòng yên, bước chân sẽ vững."),
+        MotivationalQuote("Đủ nắng hoa nở, đủ bền chí việc thành."),
+        MotivationalQuote("Đi qua mùa đông mới quý nắng xuân."),
+        MotivationalQuote("Học cách lắng nghe thay vì cố giải thích."),
+        MotivationalQuote("Bình yên là thôi mong cầu mọi thứ theo ý mình."),
+        MotivationalQuote("Tự tin là \"mình sẽ ổn dù họ có thích mình hay không\"."),
+        MotivationalQuote("Sống chậm lại để cảm nhận sâu hơn."),
+        MotivationalQuote("Đường dài biết ngựa hay, ở lâu biết lòng người."),
+        MotivationalQuote("Hôm nay gieo kỷ luật, ngày mai gặt tự do."),
+        MotivationalQuote("Đừng cúi đầu quá lâu mà quên bầu trời vẫn xanh."),
+        MotivationalQuote("Mọi cuộc gặp gỡ đều có lý do."),
+        MotivationalQuote("Chậm một chút cũng được, miễn là đúng hướng."),
+        MotivationalQuote("Nâng cấp bản thân là câu trả lời văn minh nhất cho sự coi thường."),
+        MotivationalQuote("Một ngày tồi tệ không có nghĩa là một cuộc đời tồi tệ."),
+        MotivationalQuote("Nhẹ nhàng buông bỏ, thênh thang bước tiếp."),
+        MotivationalQuote("Hạnh phúc là biết đủ, trưởng thành là biết buông."),
+        MotivationalQuote("Bạn không chậm trễ, bạn đang đi đúng nhịp của riêng mình."),
+
+        // PHẦN 3: 50 CÂU TRUYỀN ĐỘNG LỰC VIRAL PHONG CÁCH TIKTOK & THREADS
+        MotivationalQuote("Không ai cứu bạn đâu, ngoại trừ phiên bản kỷ luật hơn của chính bạn."),
+        MotivationalQuote("Đừng để tâm trạng 5 phút phá hỏng nỗ lực của cả 5 tháng."),
+        MotivationalQuote("Nghèo không đáng sợ, đáng sợ là nghèo nhưng vẫn thích sống sang cho người khác xem."),
+        MotivationalQuote("Tiền không mua được hạnh phúc, nhưng ngồi khóc trong xe hơi vẫn đỡ lạnh hơn ngoài đường."),
+        MotivationalQuote("Càng lớn càng hiểu: 90% rắc rối đều có thể giải quyết bằng tiền, 10% còn lại bằng nhiều tiền hơn."),
+        MotivationalQuote("Muốn ngồi ở vị trí không ai ngồi được, phải chịu được cảm giác không ai chịu được."),
+        MotivationalQuote("Đừng kể khổ với người khác: 80% không quan tâm, 20% còn lại vui vì bạn khổ."),
+        MotivationalQuote("Kệ người ta nói gì, họ có trả hóa đơn tiền điện cho bạn đâu."),
+        MotivationalQuote("Mọi cuộc chơi đều có giá, muốn đứng trên đỉnh thì đừng than mỏi chân."),
+        MotivationalQuote("Đừng chỉ là người xem trong chính cuộc đời của mình."),
+        MotivationalQuote("Bạn không lười, bạn chỉ chưa đủ khát khao để thấy sợ cái nghèo thôi."),
+        MotivationalQuote("Ngủ sớm, uống đủ nước, kiếm nhiều tiền và bớt quan tâm chuyện thiên hạ."),
+        MotivationalQuote("Khi bạn chưa giàu, mọi lời khuyên của bạn đều là rác; khi bạn giàu, mọi câu nói đùa đều thành chân lý."),
+        MotivationalQuote("Bớt lướt điện thoại đi, cuộc đời người khác đẹp là vì họ không dành cả ngày để nhìn cuộc đời bạn."),
+        MotivationalQuote("Đừng sợ mất lòng người khác khi bạn đang cố bảo vệ bình yên của chính mình."),
+        MotivationalQuote("Nếu không thể là mặt trời, hãy là một cái đèn pin thật sáng. Ít nhất tự soi được đường mình đi."),
+        MotivationalQuote("Mục tiêu năm nay: Giàu lên trong im lặng, đẹp lên trong bình yên."),
+        MotivationalQuote("Đừng hạ tiêu chuẩn của mình xuống chỉ để vừa vặn với sự lười biếng của người khác."),
+        MotivationalQuote("Thứ đắt nhất trên đời là sự chú ý của bạn, đừng tiêu nó miễn phí cho những chuyện vô bổ."),
+        MotivationalQuote("Cảm xúc là thứ xa xỉ nhất khi trong túi bạn không có tiền."),
+        MotivationalQuote("Đừng bao giờ đi xin tình yêu hay cơ hội. Hãy trở thành người mà họ phải đi tìm."),
+        MotivationalQuote("Cứ làm đi, sai thì sửa. Đừng ngồi nghĩ mãi rồi để người khác làm mất."),
+        MotivationalQuote("Sống cho tử tế, làm cho ra tiền, yêu cho đáng mặt. Thế là đủ."),
+        MotivationalQuote("Đừng để sự thiếu tự tin của bạn làm lỡ mất một tương lai rực rỡ."),
+        MotivationalQuote("Người ta chỉ nhìn vào kết quả, không ai muốn nghe bạn kể bạn đã thức khuya thế nào đâu."),
+        MotivationalQuote("Muốn cuộc đời thay đổi, trước hết hãy đổi những thói quen đang giết chết thời gian của bạn."),
+        MotivationalQuote("Cô đơn là cái giá phải trả khi bạn bắt đầu nâng cấp bản thân. Cứ chấp nhận đi."),
+        MotivationalQuote("Đừng chờ cảm hứng, người chuyên nghiệp làm việc ngay cả khi họ chán ngấy."),
+        MotivationalQuote("Khi bạn đủ mạnh, cả thế giới tự khắc sẽ dịu dàng với bạn."),
+        MotivationalQuote("Đừng giải thích với người cố tình không hiểu. Gật đầu, mỉm cười, rồi rời đi."),
+        MotivationalQuote("Tự do tài chính không phải để mua đồ hiệu, mà để có quyền nói \"KHÔNG\" với những thứ mình ghét."),
+        MotivationalQuote("Đừng để nỗi sợ bị đánh giá nhốt bạn trong một cuộc đời tầm thường."),
+        MotivationalQuote("Mọi sự trì hoãn hôm nay đều đang vay mượn sự bình yên của tương lai."),
+        MotivationalQuote("Học cách tận hưởng sự cô độc, đó là siêu năng lực của người trưởng thành."),
+        MotivationalQuote("Không có con đường tắt nào dẫn đến nơi đáng để đến."),
+        MotivationalQuote("Đừng so sánh mình với ai cả, chỉ cần hôm nay bớt ngốc hơn hôm qua là thắng rồi."),
+        MotivationalQuote("Bạn thu hút những gì bạn tỏa ra, không phải những gì bạn cầu xin."),
+        MotivationalQuote("Hãy là phiên bản khiến người cũ tiếc nuối, nhưng bạn thì chẳng còn quan tâm họ nữa."),
+        MotivationalQuote("Đừng vội nản, có khi bạn chỉ cách thành công đúng một lần thử nữa thôi."),
+        MotivationalQuote("Chăm chỉ có thể không làm bạn giàu ngay, nhưng chắc chắn không để bạn chết đói."),
+        MotivationalQuote("Giữ bí mật về dự định của bạn cho đến khi nó thành sự thật. Nói trước bước không qua."),
+        MotivationalQuote("Đừng để một người không xứng đáng chiếm sóng trong đầu bạn quá 5 phút."),
+        MotivationalQuote("Cuộc đời rất ngắn, ăn món mình thích, đi nơi mình muốn, và tránh xa người làm mình mệt."),
+        MotivationalQuote("Thái độ của bạn quyết định độ cao của bạn."),
+        MotivationalQuote("Đừng than vãn về thứ bạn không có, hãy tận dụng tối đa thứ bạn đang cầm trong tay."),
+        MotivationalQuote("Nếu cánh cửa này đóng lại, cứ phá tường mà đi. Đừng đứng đó gõ mãi."),
+        MotivationalQuote("Yêu bản thân không phải là ích kỷ, đó là kỹ năng sinh tồn cơ bản."),
+        MotivationalQuote("Mọi thứ tốt đẹp đều cần thời gian, đừng rút củi khi nồi nước sắp sôi."),
+        MotivationalQuote("Hôm nay bạn không nỗ lực, ngày mai bạn sẽ phải nỗ lực tìm cách chấp nhận một cuộc sống tạm bợ."),
+        MotivationalQuote("Thở sâu, thẳng lưng, và bước tiếp. Chuyện lớn đến mấy rồi cũng qua.")
     )
 
     fun randomQuote(

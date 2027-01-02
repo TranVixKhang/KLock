@@ -16,6 +16,24 @@ class StackedDeckConfigTest {
     }
 
     @Test
+    fun backgroundStyleFromKey_defaultsToOp1ConsoleAndRoundTripsAllStyles() {
+        assertEquals(4, StackedDeckBackgroundStyle.entries.size)
+        assertEquals(StackedDeckBackgroundStyle.OP1_CONSOLE, StackedDeckBackgroundStyle.fromKey(null))
+        assertEquals(StackedDeckBackgroundStyle.OP1_CONSOLE, StackedDeckBackgroundStyle.fromKey(""))
+        assertEquals(StackedDeckBackgroundStyle.OP1_CONSOLE, StackedDeckBackgroundStyle.fromKey("unknown"))
+
+        assertEquals(StackedDeckBackgroundStyle.OP1_CONSOLE, StackedDeckBackgroundStyle.fromKey("op1_console"))
+        assertEquals(StackedDeckBackgroundStyle.FB02_SPLIT, StackedDeckBackgroundStyle.fromKey("fb02_split"))
+        assertEquals(StackedDeckBackgroundStyle.MINIMAL_SOLID, StackedDeckBackgroundStyle.fromKey("minimal_solid"))
+        assertEquals(StackedDeckBackgroundStyle.CUSTOM_PHOTO, StackedDeckBackgroundStyle.fromKey("custom_photo"))
+
+        for (style in StackedDeckBackgroundStyle.entries) {
+            assertEquals(style, StackedDeckBackgroundStyle.fromKey(style.key))
+            assertTrue("Label should not be blank for $style", style.label.isNotBlank())
+        }
+    }
+
+    @Test
     fun presets_hasFiveDistinctEntriesAndMatchesSpecIds() {
         assertEquals(5, StackedDeckPresets.size)
         assertEquals(5, StackedDeckPresets.map { it.id }.toSet().size)

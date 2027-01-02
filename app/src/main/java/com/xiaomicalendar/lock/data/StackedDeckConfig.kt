@@ -13,6 +13,18 @@ enum class LockScreenTheme(val key: String) {
     }
 }
 
+enum class StackedDeckBackgroundStyle(val key: String, val label: String) {
+    OP1_CONSOLE("op1_console", "OP-1 Focus"),
+    FB02_SPLIT("fb02_split", "FB-02 Split"),
+    MINIMAL_SOLID("minimal_solid", "Trơn tối giản"),
+    CUSTOM_PHOTO("custom_photo", "Ảnh tải lên");
+
+    companion object {
+        fun fromKey(key: String?): StackedDeckBackgroundStyle =
+            entries.firstOrNull { it.key == key } ?: OP1_CONSOLE
+    }
+}
+
 enum class StackedDeckLayer(val label: String) {
     BASE("Nền"),
     CLOCK_CARD("Thẻ đồng hồ"),

@@ -54,7 +54,10 @@ data class AppSettings(
     val stackedDeckPresetId: String = StackedDeckPresets.first().id,
     val stackedDeckColors: StackedDeckColors = StackedDeckPresets.first().colors,
     val stackedDeckBaseImageUri: String? = null,
-    val stackedDeckClockImageUri: String? = null
+    val stackedDeckClockImageUri: String? = null,
+    val stackedDeckBackgroundStyle: StackedDeckBackgroundStyle = StackedDeckBackgroundStyle.OP1_CONSOLE,
+    val skippedUpdateVersion: String? = null,
+    val lastUpdateCheckEpochMs: Long = 0L
 ) {
     fun slotUri(index: Int): String? = when (index.coerceIn(0, 2)) {
         0 -> wallpaperUri0 ?: wallpaperUri
@@ -98,11 +101,21 @@ class SettingsRepository(private val context: Context) {
         val SD_UTILITY_CARD_COLOR = longPreferencesKey("sd_utility_card_color")
         val SD_BASE_IMAGE_URI = stringPreferencesKey("sd_base_image_uri")
         val SD_CLOCK_IMAGE_URI = stringPreferencesKey("sd_clock_image_uri")
+        val SD_BACKGROUND_STYLE = stringPreferencesKey("sd_background_style")
+        val SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
+        val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { p ->
         val defaultSdPreset = StackedDeckPresets.first()
         val defaultSdColors = defaultSdPreset.colors
+        val baseImageUri = p[Keys.SD_BASE_IMAGE_URI]?.takeIf { it.isNotBlank() }
+        val rawBackgroundStyle = p[Keys.SD_BACKGROUND_STYLE]?.takeIf { it.isNotBlank() }
+        val backgroundStyle = when {
+            rawBackgroundStyle != null -> StackedDeckBackgroundStyle.fromKey(rawBackgroundStyle)
+            baseImageUri != null -> StackedDeckBackgroundStyle.CUSTOM_PHOTO
+            else -> StackedDeckBackgroundStyle.OP1_CONSOLE
+        }
         AppSettings(
             lockScreenEnabled = p[Keys.LOCK_SCREEN_ENABLED] ?: false,
             wallpaperUri = p[Keys.WALLPAPER_URI],
@@ -136,8 +149,11 @@ class SettingsRepository(private val context: Context) {
                 calendarCardColor = p[Keys.SD_CALENDAR_CARD_COLOR] ?: defaultSdColors.calendarCardColor,
                 utilityCardColor = p[Keys.SD_UTILITY_CARD_COLOR] ?: defaultSdColors.utilityCardColor
             ),
-            stackedDeckBaseImageUri = p[Keys.SD_BASE_IMAGE_URI]?.takeIf { it.isNotBlank() },
-            stackedDeckClockImageUri = p[Keys.SD_CLOCK_IMAGE_URI]?.takeIf { it.isNotBlank() }
+            stackedDeckBaseImageUri = baseImageUri,
+            stackedDeckClockImageUri = p[Keys.SD_CLOCK_IMAGE_URI]?.takeIf { it.isNotBlank() },
+            stackedDeckBackgroundStyle = backgroundStyle,
+            skippedUpdateVersion = p[Keys.SKIPPED_UPDATE_VERSION]?.takeIf { it.isNotBlank() },
+            lastUpdateCheckEpochMs = p[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L
         )
     }
 
@@ -260,5 +276,20 @@ class SettingsRepository(private val context: Context) {
             if (uri.isNullOrBlank()) it.remove(Keys.SD_CLOCK_IMAGE_URI)
             else it[Keys.SD_CLOCK_IMAGE_URI] = uri
         }
+    }
+
+    suspend fun setStackedDeckBackgroundStyle(style: StackedDeckBackgroundStyle) {
+        context.dataStore.edit { it[Keys.SD_BACKGROUND_STYLE] = style.key }
+    }
+
+    suspend fun setSkippedUpdateVersion(version: String?) {
+        context.dataStore.edit {
+            if (version.isNullOrBlank()) it.remove(Keys.SKIPPED_UPDATE_VERSION)
+            else it[Keys.SKIPPED_UPDATE_VERSION] = version
+        }
+    }
+
+    suspend fun setLastUpdateCheckEpochMs(epochMs: Long) {
+        context.dataStore.edit { it[Keys.LAST_UPDATE_CHECK_EPOCH_MS] = epochMs }
     }
 }
