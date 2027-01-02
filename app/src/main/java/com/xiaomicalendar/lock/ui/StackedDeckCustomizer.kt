@@ -93,10 +93,6 @@ private val HueSpectrumColors = listOf(
     Color(0xFFFF0000)
 )
 
-private val DarkAccentText = Color(0xFF7BA4FF)
-private val LightErrorText = Color(0xFFE11D48)
-private val DarkErrorText = Color(0xFFFB7185)
-
 @Composable
 fun LockScreenThemeSelectorCard(
     selectedTheme: LockScreenTheme,
@@ -1126,7 +1122,7 @@ private fun PresetChip(
         Text(
             text = preset.name,
             color = if (selected) {
-                if (tokens.isDark) DarkAccentText else CoolPalette.Cobalt
+                tokens.accent
             } else {
                 tokens.ink
             },

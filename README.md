@@ -1,10 +1,17 @@
 # KLock
 
-## Key Features (v1.5.0)
-- **Stacked Deck (Xếp Lớp) Lock Screen Theme (Parallel with Classic Glass)**:
+## Key Features (v1.6.0)
+- **Knowns UI Architectural Redesign (Main App & Stacked Deck)**:
+  - Unified 4-layer WCAG AA Light/Dark semantic surface system, strict 4dp spacing & concentric radii, tactile press feedback, GPU-translated sliding segmented controls & bottom navigation bar, and dynamic light/dark status & navigation bar contrast.
+- **Stacked Deck v2 (Xếp Lớp) Lock Screen Theme (Parallel with Classic Glass)**:
   - Switch seamlessly between **Kính Mờ (Classic Glass)** and **Xếp Lớp (Stacked Deck)** in the **Hình nền** tab.
-  - Tall vertically stretched condensed clock (*Big Shoulders Display*) over a minimal hardware-textured solid backdrop (or custom photo) with tap-to-slide monthly calendar + staggered utility card (90 offline motivational quotes, live weather sheet, and secure lock-screen camera shortcut) while preserving the FOD zone.
+  - Ultra-thin tall condensed clock (*Big Shoulders Display Light*) displaying solar date only (no lunar date on clock, no 3-dot pager, no swipe-to-change-background).
+  - **4 selectable backdrops** with live mini-previews: **OP-1 Console**, **FB-02 Split**, **Tối giản (Màu phẳng)**, and **Ảnh nền tùy chỉnh**.
+  - **2-tier cascading slide-out**: clock shrinks gently → compact monthly calendar slides out from beneath the clock → utility card slides out from beneath the calendar while preserving the FOD zone.
+  - **Redesigned utility card**: centered motivational quotes (178 curated offline quotes from `loinoi.txt`), camera button removed and replaced with symmetric live **Weather** and **Battery** chips.
   - Full customization: 5 curated presets, 6 per-layer color controls (18 swatches + Hue/Saturation/Brightness sliders + `#RRGGBB` Hex input), and custom photo uploads for Base and Clock layers with 0ms RAM pre-warming.
+- **GitHub Releases In-App Auto-Updater**:
+  - Silent startup update check every 6 hours (with skip-version support), manual check card in the **Hệ thống** tab, changelog modal, download progress bar (`%`), and in-app APK installer via `FileProvider`.
 - **IUH Student Portal (`sv.iuh.edu.vn`) 16-Week Auto-Sync**:
   - Built-in persistent-cookie WebView (`sv.iuh.edu.vn/lich-theo-tuan.html`) so your login session stays saved across app restarts.
   - 1-tap **16-Week Full Semester Sync** with official IUH class period hours (Periods 1–16), compact `[LT]` / `[TH]` / `[Thi]` prefixes, room as location, and lecturer/period details in notes (no automatic reminders).
@@ -26,7 +33,7 @@
 - **Xiaomi HyperOS / MIUI** includes quick shortcuts for *Show on Lock Screen* and *Autostart* in the **System** tab.
 
 ## Download
-- Latest APK (v1.5.0): [KLock-v1.5.apk](https://github.com/TranVixKhang/KLock/raw/main/releases/KLock-v1.5.apk)
+- Latest APK (v1.6.0): [KLock-v1.6.apk](https://github.com/TranVixKhang/KLock/releases/download/v1.6.0/KLock-v1.6.apk)
 
 ## Build
 ```bash
