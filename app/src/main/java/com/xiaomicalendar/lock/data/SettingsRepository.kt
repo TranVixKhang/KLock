@@ -49,7 +49,12 @@ data class AppSettings(
     val cachedTempC: Int = 29,
     val cachedHighC: Int = 32,
     val cachedLowC: Int = 24,
-    val cachedWeatherLabel: String = "Nắng nhẹ"
+    val cachedWeatherLabel: String = "Nắng nhẹ",
+    val lockScreenTheme: LockScreenTheme = LockScreenTheme.CLASSIC_GLASS,
+    val stackedDeckPresetId: String = StackedDeckPresets.first().id,
+    val stackedDeckColors: StackedDeckColors = StackedDeckPresets.first().colors,
+    val stackedDeckBaseImageUri: String? = null,
+    val stackedDeckClockImageUri: String? = null
 ) {
     fun slotUri(index: Int): String? = when (index.coerceIn(0, 2)) {
         0 -> wallpaperUri0 ?: wallpaperUri
@@ -83,9 +88,21 @@ class SettingsRepository(private val context: Context) {
         val CACHED_HIGH = intPreferencesKey("cached_high")
         val CACHED_LOW = intPreferencesKey("cached_low")
         val CACHED_WEATHER_LABEL = stringPreferencesKey("cached_weather_label")
+        val LOCK_SCREEN_THEME = stringPreferencesKey("lock_screen_theme")
+        val SD_PRESET_ID = stringPreferencesKey("sd_preset_id")
+        val SD_BASE_COLOR = longPreferencesKey("sd_base_color")
+        val SD_CLOCK_CARD_COLOR = longPreferencesKey("sd_clock_card_color")
+        val SD_CLOCK_ACCENT_COLOR = longPreferencesKey("sd_clock_accent_color")
+        val SD_CLOCK_TEXT_COLOR = longPreferencesKey("sd_clock_text_color")
+        val SD_CALENDAR_CARD_COLOR = longPreferencesKey("sd_calendar_card_color")
+        val SD_UTILITY_CARD_COLOR = longPreferencesKey("sd_utility_card_color")
+        val SD_BASE_IMAGE_URI = stringPreferencesKey("sd_base_image_uri")
+        val SD_CLOCK_IMAGE_URI = stringPreferencesKey("sd_clock_image_uri")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { p ->
+        val defaultSdPreset = StackedDeckPresets.first()
+        val defaultSdColors = defaultSdPreset.colors
         AppSettings(
             lockScreenEnabled = p[Keys.LOCK_SCREEN_ENABLED] ?: false,
             wallpaperUri = p[Keys.WALLPAPER_URI],
@@ -108,7 +125,19 @@ class SettingsRepository(private val context: Context) {
             cachedTempC = p[Keys.CACHED_TEMP] ?: 29,
             cachedHighC = p[Keys.CACHED_HIGH] ?: 32,
             cachedLowC = p[Keys.CACHED_LOW] ?: 24,
-            cachedWeatherLabel = p[Keys.CACHED_WEATHER_LABEL] ?: "Nắng nhẹ"
+            cachedWeatherLabel = p[Keys.CACHED_WEATHER_LABEL] ?: "Nắng nhẹ",
+            lockScreenTheme = LockScreenTheme.fromKey(p[Keys.LOCK_SCREEN_THEME]),
+            stackedDeckPresetId = p[Keys.SD_PRESET_ID] ?: defaultSdPreset.id,
+            stackedDeckColors = StackedDeckColors(
+                baseColor = p[Keys.SD_BASE_COLOR] ?: defaultSdColors.baseColor,
+                clockCardColor = p[Keys.SD_CLOCK_CARD_COLOR] ?: defaultSdColors.clockCardColor,
+                clockAccentColor = p[Keys.SD_CLOCK_ACCENT_COLOR] ?: defaultSdColors.clockAccentColor,
+                clockTextColor = p[Keys.SD_CLOCK_TEXT_COLOR] ?: defaultSdColors.clockTextColor,
+                calendarCardColor = p[Keys.SD_CALENDAR_CARD_COLOR] ?: defaultSdColors.calendarCardColor,
+                utilityCardColor = p[Keys.SD_UTILITY_CARD_COLOR] ?: defaultSdColors.utilityCardColor
+            ),
+            stackedDeckBaseImageUri = p[Keys.SD_BASE_IMAGE_URI]?.takeIf { it.isNotBlank() },
+            stackedDeckClockImageUri = p[Keys.SD_CLOCK_IMAGE_URI]?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -185,6 +214,51 @@ class SettingsRepository(private val context: Context) {
             it[Keys.CACHED_HIGH] = high
             it[Keys.CACHED_LOW] = low
             it[Keys.CACHED_WEATHER_LABEL] = label
+        }
+    }
+
+    suspend fun setLockScreenTheme(theme: LockScreenTheme) {
+        context.dataStore.edit { it[Keys.LOCK_SCREEN_THEME] = theme.key }
+    }
+
+    suspend fun applyStackedDeckPreset(preset: StackedDeckPreset) {
+        context.dataStore.edit {
+            it[Keys.SD_PRESET_ID] = preset.id
+            it[Keys.SD_BASE_COLOR] = preset.colors.baseColor
+            it[Keys.SD_CLOCK_CARD_COLOR] = preset.colors.clockCardColor
+            it[Keys.SD_CLOCK_ACCENT_COLOR] = preset.colors.clockAccentColor
+            it[Keys.SD_CLOCK_TEXT_COLOR] = preset.colors.clockTextColor
+            it[Keys.SD_CALENDAR_CARD_COLOR] = preset.colors.calendarCardColor
+            it[Keys.SD_UTILITY_CARD_COLOR] = preset.colors.utilityCardColor
+        }
+    }
+
+    suspend fun setStackedDeckLayerColor(layer: StackedDeckLayer, argb: Long) {
+        val key = when (layer) {
+            StackedDeckLayer.BASE -> Keys.SD_BASE_COLOR
+            StackedDeckLayer.CLOCK_CARD -> Keys.SD_CLOCK_CARD_COLOR
+            StackedDeckLayer.CLOCK_ACCENT -> Keys.SD_CLOCK_ACCENT_COLOR
+            StackedDeckLayer.CLOCK_TEXT -> Keys.SD_CLOCK_TEXT_COLOR
+            StackedDeckLayer.CALENDAR_CARD -> Keys.SD_CALENDAR_CARD_COLOR
+            StackedDeckLayer.UTILITY_CARD -> Keys.SD_UTILITY_CARD_COLOR
+        }
+        context.dataStore.edit {
+            it[key] = argb
+            it[Keys.SD_PRESET_ID] = "custom"
+        }
+    }
+
+    suspend fun setStackedDeckBaseImageUri(uri: String?) {
+        context.dataStore.edit {
+            if (uri.isNullOrBlank()) it.remove(Keys.SD_BASE_IMAGE_URI)
+            else it[Keys.SD_BASE_IMAGE_URI] = uri
+        }
+    }
+
+    suspend fun setStackedDeckClockImageUri(uri: String?) {
+        context.dataStore.edit {
+            if (uri.isNullOrBlank()) it.remove(Keys.SD_CLOCK_IMAGE_URI)
+            else it[Keys.SD_CLOCK_IMAGE_URI] = uri
         }
     }
 }
