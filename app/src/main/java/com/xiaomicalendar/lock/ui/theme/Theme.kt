@@ -32,6 +32,13 @@ val ClockCondensedFamily = FontFamily(
     Font(R.font.big_shoulders_display_bold, FontWeight.Black)
 )
 
+val ClockThinCondensedFamily = FontFamily(
+    Font(R.font.big_shoulders_display_light, FontWeight.Thin),
+    Font(R.font.big_shoulders_display_light, FontWeight.ExtraLight),
+    Font(R.font.big_shoulders_display_light, FontWeight.Light),
+    Font(R.font.big_shoulders_display_light, FontWeight.Normal)
+)
+
 object CoolPalette {
     val Canvas = Color(0xFFE8EEF4)
     val SurfaceSoft = Color(0xFFF3F7FB)
