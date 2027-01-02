@@ -2,7 +2,7 @@
     <style name="Theme.XiaomiCalendarLock" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">#E8EEF4</item>
+        <item name="android:windowBackground">#FAFAFA</item>
     </style>
 
     <style name="Theme.XiaomiCalendarLock.LockScreen" parent="android:Theme.Material.Light.NoActionBar">

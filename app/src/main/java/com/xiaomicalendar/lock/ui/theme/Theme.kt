@@ -50,7 +50,7 @@ object CoolPalette {
     val LunarAmber = Color(0xFFB45309)
     val LunarSpecialBg = Color(0xFFFCECCB)
     val SyncGreen = Color(0xFF10B981)
-    val Cobalt = Color(0xFF3E6AE8)
+    val Cobalt = Color(0xFF2563EB)
 }
 
 data class AuroraTokens(
@@ -73,53 +73,74 @@ data class AuroraTokens(
     val tabIdle: Color,
     val tabActiveBg: Color,
     val tabActiveFg: Color,
-    val heroFadeEnd: Color
+    val heroFadeEnd: Color,
+    val accent: Color = Color(0xFF2563EB),
+    val accentFg: Color = Color.White,
+    val accentSoft: Color = Color(0x142563EB),
+    val success: Color = Color(0xFF059669),
+    val successSoft: Color = Color(0x1A059669),
+    val danger: Color = Color(0xFFDC2626),
+    val dangerSoft: Color = Color(0x1ADC2626)
 )
 
 private val LightAuroraTokens = AuroraTokens(
     isDark = false,
-    screenTop = Color(0xFF0C152B),
-    screenMid = Color(0xFF28489C),
-    screenLow = Color(0xFF9BB6F3),
-    screenEnd = Color(0xFFF2F6FC),
-    ink = Color(0xFF13213D),
-    ink2 = Color(0xFF4B5B78),
-    muted = Color(0xFF75849F),
-    line = Color(0x14162A56),
-    cardBg = Color(0xC2FFFFFF),
-    cardStrongBg = Color(0xDBFFFFFF),
-    cardBorder = Color(0xE0FFFFFF),
-    subTile = Color(0x9EE1EAFA),
-    btnBg = Color(0xFF122144),
-    btnFg = Color.White,
-    tabBarBg = Color(0xD6FFFFFF),
-    tabIdle = Color(0xFF6B7B96),
-    tabActiveBg = Color(0xFF14254A),
-    tabActiveFg = Color.White,
-    heroFadeEnd = Color(0xF0E8F0FE)
+    screenTop = Color(0xFFFAFAFA),
+    screenMid = Color(0xFFFAFAFA),
+    screenLow = Color(0xFFF7F8FA),
+    screenEnd = Color(0xFFF5F6F8),
+    ink = Color(0xFF111318),
+    ink2 = Color(0xFF3F4654),
+    muted = Color(0xFF646C7C),
+    line = Color(0xFFE5E7EB),
+    cardBg = Color(0xFFFFFFFF),
+    cardStrongBg = Color(0xFFFFFFFF),
+    cardBorder = Color(0xFFE4E7EC),
+    subTile = Color(0xFFF3F4F6),
+    btnBg = Color(0xFF18181B),
+    btnFg = Color(0xFFFAFAFA),
+    tabBarBg = Color(0xF7FFFFFF),
+    tabIdle = Color(0xFF646C7C),
+    tabActiveBg = Color(0xFF18181B),
+    tabActiveFg = Color(0xFFFAFAFA),
+    heroFadeEnd = Color(0xFFFFFFFF),
+    accent = Color(0xFF2563EB),
+    accentFg = Color.White,
+    accentSoft = Color(0x142563EB),
+    success = Color(0xFF059669),
+    successSoft = Color(0x1A059669),
+    danger = Color(0xFFDC2626),
+    dangerSoft = Color(0x1ADC2626)
 )
 
 private val DarkAuroraTokens = AuroraTokens(
     isDark = true,
-    screenTop = Color(0xFF060B18),
-    screenMid = Color(0xFF0D1B3C),
-    screenLow = Color(0xFF0E1B38),
-    screenEnd = Color(0xFF091122),
-    ink = Color(0xFFEEF4FF),
-    ink2 = Color(0xFFA5B8DC),
-    muted = Color(0xFF6F84AB),
-    line = Color(0x1AB4D0FF),
-    cardBg = Color(0x9E1C2C52),
-    cardStrongBg = Color(0xB8223560),
-    cardBorder = Color(0x33AFCCFF),
-    subTile = Color(0x14FFFFFF),
-    btnBg = Color(0xFF3E6AE8),
-    btnFg = Color.White,
-    tabBarBg = Color(0xDC182646),
-    tabIdle = Color(0xFF7E94BC),
-    tabActiveBg = Color(0xFFEEF4FF),
-    tabActiveFg = Color(0xFF0D1B38),
-    heroFadeEnd = Color(0xF0182749)
+    screenTop = Color(0xFF0F1013),
+    screenMid = Color(0xFF0F1013),
+    screenLow = Color(0xFF111317),
+    screenEnd = Color(0xFF0F1013),
+    ink = Color(0xFFF4F5F7),
+    ink2 = Color(0xFFB4BCC8),
+    muted = Color(0xFF8B94A5),
+    line = Color(0xFF262A33),
+    cardBg = Color(0xFF16181D),
+    cardStrongBg = Color(0xFF191C22),
+    cardBorder = Color(0xFF2A2E38),
+    subTile = Color(0xFF20242C),
+    btnBg = Color(0xFFF4F5F7),
+    btnFg = Color(0xFF0F1013),
+    tabBarBg = Color(0xF516181D),
+    tabIdle = Color(0xFF8B94A5),
+    tabActiveBg = Color(0xFFF4F5F7),
+    tabActiveFg = Color(0xFF0F1013),
+    heroFadeEnd = Color(0xFF191C22),
+    accent = Color(0xFF3B82F6),
+    accentFg = Color.White,
+    accentSoft = Color(0x263B82F6),
+    success = Color(0xFF34D399),
+    successSoft = Color(0x2434D399),
+    danger = Color(0xFFFB7185),
+    dangerSoft = Color(0x24FB7185)
 )
 
 val LocalAuroraTokens = staticCompositionLocalOf { LightAuroraTokens }
@@ -170,25 +191,25 @@ private val AppTypography = Typography(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFF14254A),
-    onPrimary = Color.White,
-    background = Color(0xFFF2F6FC),
-    onBackground = Color(0xFF13213D),
-    surface = Color.White,
-    onSurface = Color(0xFF13213D),
-    surfaceVariant = Color(0xFFE1EAFA),
-    onSurfaceVariant = Color(0xFF4B5B78)
+    primary = Color(0xFF18181B),
+    onPrimary = Color(0xFFFAFAFA),
+    background = Color(0xFFFAFAFA),
+    onBackground = Color(0xFF111318),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF111318),
+    surfaceVariant = Color(0xFFF3F4F6),
+    onSurfaceVariant = Color(0xFF3F4654)
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFF5C87FA),
+    primary = Color(0xFF3B82F6),
     onPrimary = Color.White,
-    background = Color(0xFF091122),
-    onBackground = Color(0xFFEEF4FF),
-    surface = Color(0xFF14213D),
-    onSurface = Color(0xFFEEF4FF),
-    surfaceVariant = Color(0xFF1C2C52),
-    onSurfaceVariant = Color(0xFFA5B8DC)
+    background = Color(0xFF0F1013),
+    onBackground = Color(0xFFF4F5F7),
+    surface = Color(0xFF16181D),
+    onSurface = Color(0xFFF4F5F7),
+    surfaceVariant = Color(0xFF20242C),
+    onSurfaceVariant = Color(0xFFB4BCC8)
 )
 
 @Composable
