@@ -2,11 +2,13 @@ package com.xiaomicalendar.lock.lockscreen
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -68,6 +70,7 @@ import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -96,14 +99,17 @@ import com.xiaomicalendar.lock.data.isLightColor
 import com.xiaomicalendar.lock.lunar.VietnameseLunarCalendar
 import com.xiaomicalendar.lock.ui.theme.ClockThinCondensedFamily
 import com.xiaomicalendar.lock.ui.theme.CoolPalette
+import com.xiaomicalendar.lock.ui.theme.KnMotion
+import com.xiaomicalendar.lock.ui.theme.KnPressScale
 import com.xiaomicalendar.lock.ui.theme.NunitoRoundedFamily
+import com.xiaomicalendar.lock.ui.theme.knTactileClickable
+import com.xiaomicalendar.lock.ui.theme.rememberReducedMotion
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import java.util.Locale
 import kotlin.math.hypot
-
-private val StackedDeckCascadeEasing = CubicBezierEasing(0.20f, 1f, 0.32f, 1f)
+import kotlin.math.roundToInt
 
 @Composable
 internal fun StackedDeckLockTheme(
@@ -127,6 +133,7 @@ internal fun StackedDeckLockTheme(
 ) {
     val colors = settings.stackedDeckColors
     val backgroundStyle = settings.stackedDeckBackgroundStyle
+    val reduceMotion = rememberReducedMotion()
 
     var isExpanded by remember { mutableStateOf(false) }
     var quoteState by remember { mutableStateOf(MotivationalQuotes.randomQuote()) }
@@ -136,24 +143,24 @@ internal fun StackedDeckLockTheme(
         quoteState = MotivationalQuotes.randomQuote(excludeIndex = quoteState.first)
     }
 
-    // Staggered reversible 2-tier cascade:
-    // Expand: Clock + Calendar start at 0ms (420ms), Utility trails at 95ms (420ms).
-    // Collapse: Utility tucks up first at 0ms (300ms), Calendar + Clock tuck at 55ms (340ms).
+    // Knowns UI asymmetric reversible 2-tier cascade (exit ~2/3 of enter):
+    // Expand: Clock + Calendar start at 0ms (420ms), Utility trails at 90ms (420ms).
+    // Collapse: Utility tucks up first at 0ms (220ms), Calendar + Clock tuck at 45ms (280ms).
     val calProgress by animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0f,
         animationSpec = tween(
-            durationMillis = if (isExpanded) 420 else 340,
-            delayMillis = if (isExpanded) 0 else 55,
-            easing = StackedDeckCascadeEasing
+            durationMillis = if (reduceMotion) 0 else if (isExpanded) KnMotion.TravelMs else KnMotion.SlowMs,
+            delayMillis = if (reduceMotion) 0 else if (isExpanded) 0 else 45,
+            easing = KnMotion.EaseOut
         ),
         label = "stackedDeckCalendar"
     )
     val utilProgress by animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0f,
         animationSpec = tween(
-            durationMillis = if (isExpanded) 420 else 300,
-            delayMillis = if (isExpanded) 95 else 0,
-            easing = StackedDeckCascadeEasing
+            durationMillis = if (reduceMotion) 0 else if (isExpanded) KnMotion.TravelMs else 220,
+            delayMillis = if (reduceMotion) 0 else if (isExpanded) 90 else 0,
+            easing = KnMotion.EaseOut
         ),
         label = "stackedDeckUtility"
     )
@@ -206,7 +213,7 @@ internal fun StackedDeckLockTheme(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = statusBarPadding + 6.dp)
+                .padding(top = statusBarPadding + 8.dp)
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -219,9 +226,9 @@ internal fun StackedDeckLockTheme(
                 val expandedClockHeight = deckHeight * 0.34f
                 val clockHeight = lerp(collapsedClockHeight, expandedClockHeight, calProgress)
 
-                val cardGap = 6.dp
-                val utilityHeight = if (deckHeight < 560.dp) 86.dp else 94.dp
-                val calendarHeight = (deckHeight - (deckHeight * 0.34f) - 20.dp - utilityHeight)
+                val cardGap = 8.dp
+                val utilityHeight = if (deckHeight < 560.dp) 92.dp else 100.dp
+                val calendarHeight = (deckHeight - (deckHeight * 0.34f) - 24.dp - utilityHeight)
                     .coerceAtLeast(196.dp)
 
                 val backdropArtAlpha = (1f - calProgress * 0.85f).coerceIn(0.15f, 1f)
@@ -442,7 +449,7 @@ private fun Op1ConsoleBackdrop(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = collapsedClockHeight + topGap, start = 16.dp, end = 16.dp)
+                .padding(top = collapsedClockHeight + topGap, start = 12.dp, end = 12.dp)
                 .height(consoleHeight),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -612,7 +619,10 @@ private fun Op1ConsoleBackdrop(
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = NunitoRoundedFamily,
                                 maxLines = 1,
-                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                                style = TextStyle(
+                                    fontFeatureSettings = "tnum",
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                )
                             )
                         }
                     }
@@ -653,8 +663,8 @@ private fun Op1ConsoleBackdrop(
                             cornerRadius = CornerRadius(1.dp.toPx())
                         )
 
-                        // Play triangle next to headphones
-                        val playX = 12.5.dp.toPx()
+                        // Play triangle next to headphones (+1dp optical nudge toward light side)
+                        val playX = 13.5.dp.toPx()
                         val playPath = Path().apply {
                             moveTo(playX, h * 0.22f)
                             lineTo(playX + 4.8.dp.toPx(), h * 0.54f)
@@ -885,16 +895,16 @@ private fun Fb02SplitBackdrop(
             )
         }
 
-        // Glossy black FB-02 status badge in the upper-right quadrant
-        val outerFrameShape = RoundedCornerShape(9.dp)
-        val innerBadgeShape = RoundedCornerShape(6.dp)
+        // Glossy black FB-02 status badge in the upper-right quadrant (concentric: 10 - 3 = 7dp)
+        val outerFrameShape = RoundedCornerShape(10.dp)
+        val innerBadgeShape = RoundedCornerShape(7.dp)
         val outerBezelColor = if (isLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.16f)
         val outerWellColor = if (isLight) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.30f)
 
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = collapsedClockHeight + 16.dp, end = 16.dp)
+                .padding(top = collapsedClockHeight + 16.dp, end = 12.dp)
                 .clip(outerFrameShape)
                 .background(outerWellColor)
                 .border(0.8.dp, outerBezelColor, outerFrameShape)
@@ -975,11 +985,11 @@ private fun StackedClockCard(
     onSelectToday: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardShape = RoundedCornerShape(28.dp)
+    val cardShape = RoundedCornerShape(20.dp)
     val clockBg = Color(colors.clockCardColor)
     val accentColor = Color(colors.clockAccentColor)
     val clockTextColor = Color(colors.clockTextColor)
-    val verticalPad = lerp(14.dp, 9.dp, expandProgress)
+    val verticalPad = lerp(16.dp, 8.dp, expandProgress)
 
     Box(
         modifier = modifier
@@ -1022,10 +1032,10 @@ private fun StackedClockCard(
             // Top solar date pill only (clickable -> opens today's day sheet)
             Box(
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(clockTextColor.copy(alpha = 0.10f))
-                    .border(0.8.dp, clockTextColor.copy(alpha = 0.18f), CircleShape)
-                    .clickable { onSelectToday() }
+                    .border(0.8.dp, clockTextColor.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+                    .knTactileClickable(pressScale = KnPressScale.CHIP) { onSelectToday() }
                     .padding(horizontal = 12.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -1035,7 +1045,8 @@ private fun StackedClockCard(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = NunitoRoundedFamily,
-                    maxLines = 1
+                    maxLines = 1,
+                    style = TextStyle(fontFeatureSettings = "tnum")
                 )
             }
 
@@ -1157,7 +1168,7 @@ private fun StackedCalendarCard(
     onSelectDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = RoundedCornerShape(20.dp)
     val cardBg = Color(colors.calendarCardColor)
     val isLight = isLightColor(colors.calendarCardColor)
     val ink = Color(contrastingInkColor(colors.calendarCardColor))
@@ -1175,11 +1186,14 @@ private fun StackedCalendarCard(
         cells.associateWith { VietnameseLunarCalendar.convertSolarToLunar(it) }
     }
 
-    val estimatedRowHeight = ((cardHeight - 54.dp) / rows.size.coerceAtLeast(1))
-    val showEventChip = estimatedRowHeight >= 31.dp
-    val showOverflowBelowChip = estimatedRowHeight >= 46.dp
+    val estimatedRowHeight = ((cardHeight - 60.dp) / rows.size.coerceAtLeast(1))
+    val showEventChip = estimatedRowHeight >= 30.dp
+    val showOverflowBelowChip = estimatedRowHeight >= 45.dp
     val compactTextStyle = remember {
-        TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+        TextStyle(
+            fontFeatureSettings = "tnum",
+            platformStyle = PlatformTextStyle(includeFontPadding = false)
+        )
     }
 
     Column(
@@ -1192,13 +1206,13 @@ private fun StackedCalendarCard(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {}
-            .padding(horizontal = 9.dp, vertical = 7.dp)
+            .padding(12.dp)
     ) {
         // Compact header row: Month title + Sync button + Today events badge
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 5.dp),
+                .padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1210,23 +1224,23 @@ private fun StackedCalendarCard(
                 fontFamily = NunitoRoundedFamily,
                 style = compactTextStyle,
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(chipBg)
-                    .border(0.8.dp, chipBorder, CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .border(0.8.dp, chipBorder, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
             )
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(23.dp)
-                        .clip(CircleShape)
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(chipBg)
-                        .border(0.8.dp, chipBorder, CircleShape)
-                        .clickable { onSyncCalendar() },
+                        .border(0.8.dp, chipBorder, RoundedCornerShape(8.dp))
+                        .knTactileClickable(pressScale = KnPressScale.CHIP) { onSyncCalendar() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -1234,7 +1248,7 @@ private fun StackedCalendarCard(
                         contentDescription = "Cập nhật Google Calendar ngay",
                         tint = if (isSyncingCalendar) accentColor else ink,
                         modifier = Modifier
-                            .size(13.dp)
+                            .size(14.dp)
                             .graphicsLayer {
                                 rotationZ = if (isSyncingCalendar) spinAngle else 0f
                             }
@@ -1243,17 +1257,17 @@ private fun StackedCalendarCard(
 
                 Row(
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(chipBg)
-                        .border(0.8.dp, chipBorder, CircleShape)
-                        .clickable { onSelectDay(today) }
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                        .border(0.8.dp, chipBorder, RoundedCornerShape(8.dp))
+                        .knTactileClickable(pressScale = KnPressScale.CHIP) { onSelectDay(today) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(5.5.dp)
+                            .size(6.dp)
                             .clip(CircleShape)
                             .background(if (isSyncingCalendar) accentColor else CoolPalette.SyncGreen)
                     )
@@ -1488,13 +1502,15 @@ private fun StackedUtilityCard(
     onOpenBattery: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardShape = RoundedCornerShape(22.dp)
+    val cardShape = RoundedCornerShape(20.dp)
     val cardBg = Color(colors.utilityCardColor)
     val isLight = isLightColor(colors.utilityCardColor)
     val ink = Color(contrastingInkColor(colors.utilityCardColor))
     val inkSecondary = ink.copy(alpha = 0.68f)
     val pillBg = if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.10f)
     val pillBorder = if (isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.16f)
+    val reduceMotion = rememberReducedMotion()
+    val risePx = with(LocalDensity.current) { 4.dp.toPx().roundToInt() }
 
     val batteryTint = when {
         battery.isCharging -> if (isLight) Color(0xFF059669) else Color(0xFF6EE7B7)
@@ -1507,6 +1523,9 @@ private fun StackedUtilityCard(
         else -> Icons.Rounded.BatteryFull
     }
 
+    val chipRadius = RoundedCornerShape(8.dp)
+    val tnumStyle = remember { TextStyle(fontFeatureSettings = "tnum") }
+
     Column(
         modifier = modifier
             .shadow(elevation = 8.dp, shape = cardShape, clip = false)
@@ -1517,28 +1536,36 @@ private fun StackedUtilityCard(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {}
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
     ) {
-        // Centered Motivational Quote (tap to rotate immediately across all 178 quotes)
+        // Centered Motivational Quote (Knowns UI 4dp kinetic rise, maxLines = 3, tap to rotate across 178 quotes)
         AnimatedContent(
             targetState = quote,
-            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+            transitionSpec = {
+                if (reduceMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    (fadeIn(tween(KnMotion.BaseMs, easing = KnMotion.EaseOut)) +
+                        slideInVertically(tween(KnMotion.BaseMs, easing = KnMotion.EaseOut)) { risePx }) togetherWith
+                        fadeOut(tween(KnMotion.FastMs, easing = KnMotion.EaseOut))
+                }
+            },
             contentAlignment = Alignment.Center,
             label = "stackedDeckQuote",
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { onRotateQuote() }
+                .clip(RoundedCornerShape(8.dp))
+                .knTactileClickable(pressScale = KnPressScale.NONE) { onRotateQuote() }
         ) { currentQuote ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(1.5.dp, Alignment.CenterVertically)
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
             ) {
                 Text(
                     text = "“${currentQuote.text}”",
@@ -1548,7 +1575,7 @@ private fun StackedUtilityCard(
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = NunitoRoundedFamily,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1569,21 +1596,22 @@ private fun StackedUtilityCard(
             }
         }
 
-        // Bottom Utility Row: Symmetrical Live Weather chip & Live Battery chip
+        // Bottom Utility Row: Symmetrical Live Weather chip & Live Battery chip (concentric 20 - 12 = 8dp)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Live Weather chip
+            // Live Weather chip (icon-side padding trim: start=8, end=10)
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(CircleShape)
+                    .height(32.dp)
+                    .clip(chipRadius)
                     .background(pillBg)
-                    .border(0.8.dp, pillBorder, CircleShape)
-                    .clickable { onOpenWeather() }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .border(0.8.dp, pillBorder, chipRadius)
+                    .knTactileClickable(pressScale = KnPressScale.CHIP) { onOpenWeather() }
+                    .padding(start = 8.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
             ) {
@@ -1600,19 +1628,21 @@ private fun StackedUtilityCard(
                     fontWeight = FontWeight.Bold,
                     fontFamily = NunitoRoundedFamily,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    style = tnumStyle
                 )
             }
 
-            // Live Battery chip
+            // Live Battery chip (icon-side padding trim: start=8, end=10)
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(CircleShape)
+                    .height(32.dp)
+                    .clip(chipRadius)
                     .background(pillBg)
-                    .border(0.8.dp, pillBorder, CircleShape)
-                    .clickable { onOpenBattery() }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .border(0.8.dp, pillBorder, chipRadius)
+                    .knTactileClickable(pressScale = KnPressScale.CHIP) { onOpenBattery() }
+                    .padding(start = 8.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
             ) {
@@ -1629,7 +1659,8 @@ private fun StackedUtilityCard(
                     fontWeight = FontWeight.Bold,
                     fontFamily = NunitoRoundedFamily,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    style = tnumStyle
                 )
             }
         }
