@@ -12,9 +12,11 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -25,15 +27,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -80,12 +85,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,15 +116,23 @@ import com.xiaomicalendar.lock.data.DeviceInfoHelper
 import com.xiaomicalendar.lock.data.KLockRuntimeCache
 import com.xiaomicalendar.lock.data.LockScreenTheme
 import com.xiaomicalendar.lock.data.SettingsRepository
+import com.xiaomicalendar.lock.data.StackedDeckBackgroundStyle
 import com.xiaomicalendar.lock.iuh.IuhPortalActivity
 import com.xiaomicalendar.lock.lockscreen.LockScreenService
 import com.xiaomicalendar.lock.lockscreen.XiaomiHyperOsHelper
 import com.xiaomicalendar.lock.lunar.VietnameseLunarCalendar
 import com.xiaomicalendar.lock.ui.theme.AuroraTokens
 import com.xiaomicalendar.lock.ui.theme.BuiltInWallpapers
+import com.xiaomicalendar.lock.ui.theme.ClockThinCondensedFamily
 import com.xiaomicalendar.lock.ui.theme.CoolPalette
+import com.xiaomicalendar.lock.ui.theme.KnMotion
+import com.xiaomicalendar.lock.ui.theme.KnPressScale
+import com.xiaomicalendar.lock.ui.theme.KnRadius
+import com.xiaomicalendar.lock.ui.theme.KnSlidingSegmentedControl
 import com.xiaomicalendar.lock.ui.theme.LocalAuroraTokens
 import com.xiaomicalendar.lock.ui.theme.NunitoRoundedFamily
+import com.xiaomicalendar.lock.ui.theme.knTactileClickable
+import com.xiaomicalendar.lock.ui.theme.rememberReducedMotion
 import com.xiaomicalendar.lock.widget.LunarCalendarWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -229,7 +246,10 @@ fun MainAppScreen(
                 )
             } catch (_: SecurityException) {
             }
-            scope.launch { settingsRepository.setStackedDeckBaseImageUri(uri.toString()) }
+            scope.launch {
+                settingsRepository.setStackedDeckBaseImageUri(uri.toString())
+                settingsRepository.setStackedDeckBackgroundStyle(StackedDeckBackgroundStyle.CUSTOM_PHOTO)
+            }
         }
     }
 
@@ -333,79 +353,76 @@ fun MainAppScreen(
     val todayLunar = remember(today) { VietnameseLunarCalendar.convertSolarToLunar(today) }
     val todayCc = remember(todayLunar) { VietnameseLunarCalendar.getCanChi(todayLunar) }
 
+    val tnumStyle = remember { TextStyle(fontFeatureSettings = "tnum") }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to tokens.screenTop,
-                    0.28f to tokens.screenMid,
-                    0.56f to tokens.screenLow,
-                    1.0f to tokens.screenEnd
-                )
-            )
+            .background(tokens.screenEnd)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = statusBarTop + 6.dp)
+                .padding(top = statusBarTop + 8.dp)
         ) {
-            // Aurora Header Row
+            // Knowns UI Architectural Header Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = activeTab.header,
-                        color = Color(0xFFF6F8FF),
-                        fontSize = 23.sp,
+                        color = tokens.ink,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = NunitoRoundedFamily
                     )
                     Text(
                         text = "${today.dayOfMonth} Tháng ${today.monthValue} · ${VietnameseLunarCalendar.vietnameseWeekday(today.dayOfWeek.value)}",
-                        color = Color(0xFFE2EAFC).copy(alpha = 0.85f),
+                        color = tokens.muted,
                         fontSize = 12.sp,
-                        fontFamily = NunitoRoundedFamily
+                        fontFamily = NunitoRoundedFamily,
+                        style = tnumStyle
                     )
                 }
                 if (activeTab == AuroraTab.CALENDAR) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.18f))
-                                .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-                                .clickable {
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.cardBg)
+                                .border(1.dp, tokens.cardBorder, RoundedCornerShape(10.dp))
+                                .knTactileClickable(pressScale = KnPressScale.CHIP) {
                                     context.startActivity(Intent(context, IuhPortalActivity::class.java))
                                 }
-                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                                .padding(start = 8.dp, end = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Rounded.School, contentDescription = "Cổng IUH", tint = Color.White, modifier = Modifier.size(14.dp))
-                            Text("IUH", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                            Icon(Icons.Rounded.School, contentDescription = "Cổng IUH", tint = tokens.ink, modifier = Modifier.size(14.dp))
+                            Text("IUH", color = tokens.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
                         }
                         Box(
                             modifier = Modifier
-                                .size(31.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.18f))
-                                .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-                                .clickable { triggerManualCloudSync() },
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.cardBg)
+                                .border(1.dp, tokens.cardBorder, RoundedCornerShape(10.dp))
+                                .knTactileClickable(pressScale = KnPressScale.CHIP) { triggerManualCloudSync() },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = "Đồng bộ Google Calendar ngay",
-                                tint = Color.White,
+                                tint = if (isSyncingCloud) tokens.accent else tokens.ink,
                                 modifier = Modifier
                                     .size(16.dp)
                                     .graphicsLayer {
@@ -415,10 +432,10 @@ fun MainAppScreen(
                         }
                         Row(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.18f))
-                                .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-                                .clickable {
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.btnBg)
+                                .knTactileClickable(pressScale = KnPressScale.BUTTON) {
                                     if (!hasWriteCalendarPerm) {
                                         permissionLauncher.launch(
                                             arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
@@ -428,29 +445,43 @@ fun MainAppScreen(
                                         showEventDialog = true
                                     }
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(start = 8.dp, end = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Thêm lịch", tint = Color.White, modifier = Modifier.size(15.dp))
-                            Text("Thêm", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                            Icon(Icons.Rounded.Add, contentDescription = "Thêm lịch", tint = tokens.btnFg, modifier = Modifier.size(15.dp))
+                            Text("Thêm", color = tokens.btnFg, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
                         }
                     }
                 } else {
                     val readiness = listOf(hasCalendarPerm, hasOverlayPerm, settings.lockScreenEnabled).count { it }
-                    Text(
-                        text = "Sẵn sàng ${(readiness * 100) / 3}%",
-                        color = Color(0xFFF4F7FF),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = NunitoRoundedFamily,
+                    val dotColor = if (readiness == 3) tokens.success else tokens.accent
+                    Row(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                            .clickable { activeTab = AuroraTab.SYSTEM }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(tokens.cardBg)
+                            .border(1.dp, tokens.cardBorder, RoundedCornerShape(10.dp))
+                            .knTactileClickable(pressScale = KnPressScale.CHIP) { activeTab = AuroraTab.SYSTEM }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Text(
+                            text = "Sẵn sàng ${(readiness * 100) / 3}%",
+                            color = tokens.ink,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = NunitoRoundedFamily,
+                            style = tnumStyle
+                        )
+                    }
                 }
             }
 
@@ -459,33 +490,95 @@ fun MainAppScreen(
                     .fillMaxWidth()
                     .weight(1f),
                 contentPadding = PaddingValues(
-                    start = 14.dp,
-                    end = 14.dp,
+                    start = 16.dp,
+                    end = 16.dp,
                     top = 4.dp,
-                    bottom = 92.dp + navBarBottom
+                    bottom = 96.dp + navBarBottom
                 ),
-                verticalArrangement = Arrangement.spacedBy(11.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (activeTab) {
                     AuroraTab.HOME -> {
                         item {
-                            // Aurora Hero Card
+                            // Knowns UI Hero Card (reflects active lock screen theme!)
                             val activeSlot = settings.activeSlotIndex.coerceIn(0, 2)
                             val activeUri = settings.slotUri(activeSlot)
                             val preset = BuiltInWallpapers[activeSlot % BuiltInWallpapers.size]
+                            val isStacked = settings.lockScreenTheme == LockScreenTheme.STACKED_DECK
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(24.dp))
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
                                     .background(tokens.cardStrongBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(148.dp)
+                                        .height(144.dp)
                                 ) {
-                                    if (!activeUri.isNullOrBlank()) {
+                                    if (isStacked) {
+                                        val sd = settings.stackedDeckColors
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(Color(sd.baseColor))
+                                        ) {
+                                            if (settings.stackedDeckBackgroundStyle == StackedDeckBackgroundStyle.CUSTOM_PHOTO &&
+                                                !settings.stackedDeckBaseImageUri.isNullOrBlank()
+                                            ) {
+                                                AsyncImage(
+                                                    model = Uri.parse(settings.stackedDeckBaseImageUri),
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.Center)
+                                                    .padding(horizontal = 24.dp)
+                                                    .fillMaxWidth()
+                                                    .height(92.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color(sd.clockCardColor))
+                                                    .border(1.5.dp, Color(sd.clockAccentColor), RoundedCornerShape(14.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (!settings.stackedDeckClockImageUri.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = Uri.parse(settings.stackedDeckClockImageUri),
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
+                                                }
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text(
+                                                        text = "${VietnameseLunarCalendar.vietnameseWeekday(today.dayOfWeek.value)}, ${today.dayOfMonth} Th${today.monthValue}",
+                                                        color = Color(sd.clockTextColor).copy(alpha = 0.78f),
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFamily = NunitoRoundedFamily,
+                                                        style = tnumStyle
+                                                    )
+                                                    Text(
+                                                        text = "09:41",
+                                                        color = Color(sd.clockTextColor),
+                                                        fontSize = 48.sp,
+                                                        lineHeight = 48.sp,
+                                                        fontWeight = FontWeight.Light,
+                                                        fontFamily = ClockThinCondensedFamily,
+                                                        style = TextStyle(
+                                                            fontFeatureSettings = "tnum",
+                                                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else if (!activeUri.isNullOrBlank()) {
                                         AsyncImage(
                                             model = Uri.parse(activeUri),
                                             contentDescription = null,
@@ -495,27 +588,29 @@ fun MainAppScreen(
                                     } else {
                                         Box(modifier = Modifier.fillMaxSize().background(preset.brush()))
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                            .align(Alignment.BottomCenter)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    listOf(Color.Transparent, tokens.heroFadeEnd)
+                                    if (!isStacked) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .align(Alignment.BottomCenter)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        listOf(Color.Transparent, tokens.heroFadeEnd)
+                                                    )
                                                 )
-                                            )
-                                    )
+                                        )
+                                    }
                                 }
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Column {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = "Màn Hình Chờ KLock",
                                             color = tokens.ink,
-                                            fontSize = 18.5.sp,
+                                            fontSize = 18.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = NunitoRoundedFamily
                                         )
@@ -524,22 +619,24 @@ fun MainAppScreen(
                                             color = tokens.ink2,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
-                                            fontFamily = NunitoRoundedFamily
+                                            fontFamily = NunitoRoundedFamily,
+                                            style = tnumStyle
                                         )
                                         Text(
                                             text = "$todayEventCount sự kiện hôm nay · Đồng bộ 2 chiều Google Calendar",
                                             color = tokens.muted,
                                             fontSize = 11.sp,
-                                            fontFamily = NunitoRoundedFamily
+                                            fontFamily = NunitoRoundedFamily,
+                                            style = tnumStyle
                                         )
                                     }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(42.dp)
-                                            .clip(CircleShape)
+                                            .height(44.dp)
+                                            .clip(RoundedCornerShape(KnRadius.Control))
                                             .background(tokens.btnBg)
-                                            .clickable {
+                                            .knTactileClickable(pressScale = KnPressScale.BUTTON) {
                                                 LockScreenService.launchLockScreen(
                                                     context = context,
                                                     triggerWakeAnim = settings.wakeAnimationEnabled,
@@ -556,22 +653,35 @@ fun MainAppScreen(
                                             fontFamily = NunitoRoundedFamily
                                         )
                                     }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(1.dp)
+                                            .background(tokens.line)
+                                    )
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { activeTab = AuroraTab.WALLPAPER }
-                                            .padding(top = 4.dp),
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .knTactileClickable(pressScale = KnPressScale.NONE) {
+                                                activeTab = AuroraTab.WALLPAPER
+                                            }
+                                            .padding(vertical = 4.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Bộ 3 ảnh vuốt · Đang dùng Ảnh #${activeSlot + 1}",
+                                            text = if (isStacked) {
+                                                "Xếp Lớp · ${settings.stackedDeckBackgroundStyle.label}"
+                                            } else {
+                                                "Kính Mờ · Bộ 3 ảnh vuốt (Ảnh #${activeSlot + 1})"
+                                            },
                                             color = tokens.ink,
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             fontFamily = NunitoRoundedFamily
                                         )
-                                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = tokens.muted)
+                                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = tokens.muted, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -582,18 +692,19 @@ fun MainAppScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
                                     .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Nhịp lịch tuần này", color = tokens.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
-                                    Text("Tháng ${today.monthValue}", color = tokens.muted, fontSize = 11.sp, fontFamily = NunitoRoundedFamily)
+                                    Text("Tháng ${today.monthValue}", color = tokens.muted, fontSize = 11.sp, fontFamily = NunitoRoundedFamily, style = tnumStyle)
                                 }
                                 val startOfWeek = today.minusDays((today.dayOfWeek.value - 1).toLong())
                                 val labels = listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
@@ -605,38 +716,39 @@ fun MainAppScreen(
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable {
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .knTactileClickable(pressScale = KnPressScale.NONE) {
                                                     selectedDay = d
                                                     activeMonth = YearMonth.from(d)
                                                     calViewMode = CalendarViewMode.MONTH
                                                     activeTab = AuroraTab.CALENDAR
                                                 }
-                                                .padding(vertical = 2.dp),
+                                                .padding(vertical = 4.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(labels[i], color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
                                             Box(
                                                 modifier = Modifier
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (isToday) Color(0xFF14254A) else Color.Transparent),
+                                                    .size(32.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(if (isToday) tokens.tabActiveBg else Color.Transparent),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
                                                     text = "${d.dayOfMonth}",
-                                                    color = if (isToday) Color.White else tokens.ink,
+                                                    color = if (isToday) tokens.tabActiveFg else tokens.ink,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    fontFamily = NunitoRoundedFamily
+                                                    fontFamily = NunitoRoundedFamily,
+                                                    style = tnumStyle
                                                 )
                                             }
                                             Box(
                                                 modifier = Modifier
                                                     .size(4.dp)
                                                     .clip(CircleShape)
-                                                    .background(if (hasEv) CoolPalette.Cobalt else Color.Transparent)
+                                                    .background(if (hasEv) tokens.accent else Color.Transparent)
                                             )
                                         }
                                     }
@@ -645,70 +757,79 @@ fun MainAppScreen(
                         }
 
                         item {
-                            // 1-Tap Pin Widget to Home Screen Card
-                            Row(
+                            // Grouped Quick Actions Card (Widget + IUH Portal separated by 1dp hairline)
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
                                     .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .clickable { requestPinLunarWidget(context) }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
                             ) {
-                                Box(
+                                Row(
                                     modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.linearGradient(listOf(Color(0xFF5C87FA), Color(0xFF3E6AE8)))),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.Widgets, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Thêm Widget ra Màn Hình Chính", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
-                                    Text("Bấm để ghim ngay Widget Lịch Âm Dương VN ra màn chính", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
-                                }
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CoolPalette.Cobalt)
-                            }
-                        }
-
-                        item {
-                            // IUH Student Portal (sv.iuh.edu.vn) 16-Week Sync Card
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .clickable {
-                                        if (!hasCalendarPerm || !hasWriteCalendarPerm) {
-                                            permissionLauncher.launch(
-                                                arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
-                                            )
-                                        } else {
-                                            context.startActivity(Intent(context, IuhPortalActivity::class.java))
+                                        .fillMaxWidth()
+                                        .knTactileClickable(pressScale = KnPressScale.NONE) {
+                                            requestPinLunarWidget(context)
                                         }
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(tokens.accentSoft),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Widgets, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(19.dp))
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Thêm Widget ra Màn Hình Chính", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                        Text("Bấm để ghim ngay Widget Lịch Âm Dương VN ra màn chính", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
+                                    }
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = tokens.muted, modifier = Modifier.size(18.dp))
+                                }
+
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.linearGradient(listOf(Color(0xFF10B981), Color(0xFF0D9488)))),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .height(1.dp)
+                                        .background(tokens.line)
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .knTactileClickable(pressScale = KnPressScale.NONE) {
+                                            if (!hasCalendarPerm || !hasWriteCalendarPerm) {
+                                                permissionLauncher.launch(
+                                                    arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                                )
+                                            } else {
+                                                context.startActivity(Intent(context, IuhPortalActivity::class.java))
+                                            }
+                                        }
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Icon(Icons.Rounded.School, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(tokens.successSoft),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.School, contentDescription = null, tint = tokens.success, modifier = Modifier.size(19.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Cổng Sinh Viên IUH (sv.iuh.edu.vn)", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                        Text("Lưu phiên web & đồng bộ lịch học/thi 16 tuần vào Google Calendar", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
+                                    }
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = tokens.muted, modifier = Modifier.size(18.dp))
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Cổng Sinh Viên IUH (sv.iuh.edu.vn)", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
-                                    Text("Lưu phiên web & đồng bộ lịch học/thi 16 tuần vào Google Calendar", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
-                                }
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color(0xFF0D9488))
                             }
                         }
 
@@ -717,38 +838,41 @@ fun MainAppScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
                                     .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                    .padding(16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clickable { activeTab = AuroraTab.CALENDAR },
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .knTactileClickable(pressScale = KnPressScale.NONE) { activeTab = AuroraTab.CALENDAR }
+                                        .padding(vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     MoonOrb(lunarDay = todayLunar.day, sizeDp = 24)
                                     Column {
                                         Text("Pha Mặt Trăng", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
-                                        Text("${todayLunar.day} ÂL", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                        Text("${todayLunar.day} ÂL", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily, style = tnumStyle)
                                     }
                                 }
-                                Box(modifier = Modifier.width(1.dp).height(30.dp).background(tokens.line))
+                                Box(modifier = Modifier.width(1.dp).height(32.dp).background(tokens.line))
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clickable { activeTab = AuroraTab.WALLPAPER }
-                                        .padding(start = 14.dp),
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .knTactileClickable(pressScale = KnPressScale.NONE) { activeTab = AuroraTab.WALLPAPER }
+                                        .padding(start = 16.dp, top = 2.dp, bottom = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = tokens.ink2, modifier = Modifier.size(20.dp))
                                     Column {
                                         Text("Vùng tránh FOD", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
-                                        Text("${settings.fodHeightDp} dp", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                        Text("${settings.fodHeightDp} dp", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily, style = tnumStyle)
                                     }
                                 }
                             }
@@ -758,58 +882,46 @@ fun MainAppScreen(
                     // ==================== TAB 2: FULL CALENDAR (MONTH + YEAR + 2-WAY GOOGLE SYNC) ====================
                     AuroraTab.CALENDAR -> {
                         item {
-                            // Mode Switcher: Month vs Full Year + Today Jump
+                            // Knowns UI Sliding Segmented Switcher: Month vs Full Year + Today Jump
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
                                     .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(20.dp))
-                                    .padding(5.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                    .padding(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                listOf(
-                                    CalendarViewMode.MONTH to "Xem Tháng",
-                                    CalendarViewMode.YEAR to "Xem Cả Năm"
-                                ).forEach { (mode, label) ->
-                                    val selected = calViewMode == mode
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(15.dp))
-                                            .background(if (selected) tokens.tabActiveBg else Color.Transparent)
-                                            .clickable {
-                                                calViewMode = mode
-                                                if (mode == CalendarViewMode.YEAR) activeYear = activeMonth.year
-                                            }
-                                            .padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            color = if (selected) tokens.tabActiveFg else tokens.ink,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = NunitoRoundedFamily
-                                        )
-                                    }
-                                }
+                                KnSlidingSegmentedControl(
+                                    items = listOf("Xem Tháng", "Xem Cả Năm"),
+                                    selectedIndex = if (calViewMode == CalendarViewMode.MONTH) 0 else 1,
+                                    onSelect = { idx ->
+                                        val mode = if (idx == 0) CalendarViewMode.MONTH else CalendarViewMode.YEAR
+                                        calViewMode = mode
+                                        if (mode == CalendarViewMode.YEAR) activeYear = activeMonth.year
+                                    },
+                                    outerRadius = 10.dp,
+                                    inset = 3.dp,
+                                    controlHeight = 36.dp,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(15.dp))
-                                        .background(tokens.subTile)
-                                        .clickable {
+                                        .height(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tokens.accentSoft)
+                                        .knTactileClickable(pressScale = KnPressScale.CHIP) {
                                             selectedDay = today
                                             activeMonth = YearMonth.from(today)
                                             activeYear = today.year
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        .padding(horizontal = 12.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = "Hôm nay",
-                                        color = CoolPalette.Cobalt,
+                                        color = tokens.accent,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = NunitoRoundedFamily
@@ -824,10 +936,10 @@ fun MainAppScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(24.dp))
+                                        .clip(RoundedCornerShape(KnRadius.CardOuter))
                                         .background(tokens.cardStrongBg)
-                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
-                                        .padding(14.dp),
+                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                        .padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Row(
@@ -845,7 +957,8 @@ fun MainAppScreen(
                                                 color = tokens.ink,
                                                 fontSize = 17.sp,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                fontFamily = NunitoRoundedFamily
+                                                fontFamily = NunitoRoundedFamily,
+                                                style = tnumStyle
                                             )
                                             Text(
                                                 text = "Âm lịch $yearCc · Chạm tháng để mở chi tiết",
@@ -889,14 +1002,14 @@ fun MainAppScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(24.dp))
+                                        .clip(RoundedCornerShape(KnRadius.CardOuter))
                                         .background(tokens.cardStrongBg)
-                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
-                                        .padding(14.dp),
+                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                        .padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -910,10 +1023,14 @@ fun MainAppScreen(
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = NunitoRoundedFamily,
-                                            modifier = Modifier.clickable {
-                                                activeYear = activeMonth.year
-                                                calViewMode = CalendarViewMode.YEAR
-                                            }
+                                            style = tnumStyle,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .knTactileClickable(pressScale = KnPressScale.NONE) {
+                                                    activeYear = activeMonth.year
+                                                    calViewMode = CalendarViewMode.YEAR
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             SmallNavPill("›", tokens) { activeMonth = activeMonth.plusMonths(1) }
@@ -928,7 +1045,7 @@ fun MainAppScreen(
                                                 textAlign = TextAlign.Center,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (idx == 6) Color(0xFFE11D48) else tokens.muted,
+                                                color = if (idx == 6) tokens.danger else tokens.muted,
                                                 fontFamily = NunitoRoundedFamily
                                             )
                                         }
@@ -947,31 +1064,32 @@ fun MainAppScreen(
                                                 Column(
                                                     modifier = Modifier
                                                         .weight(1f)
-                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .clip(RoundedCornerShape(8.dp))
                                                         .background(
                                                             when {
-                                                                isSel -> Color(0xFF14254A)
-                                                                isToday -> CoolPalette.Cobalt.copy(alpha = 0.16f)
+                                                                isSel -> tokens.tabActiveBg
+                                                                isToday -> tokens.accentSoft
                                                                 else -> Color.Transparent
                                                             }
                                                         )
                                                         .alpha(if (inMonth) 1f else 0.28f)
-                                                        .clickable {
+                                                        .knTactileClickable(pressScale = KnPressScale.NONE) {
                                                             selectedDay = d
                                                             activeMonth = YearMonth.from(d)
                                                         }
                                                         .padding(vertical = 4.dp),
                                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                                 ) {
                                                     Text(
                                                         text = "${d.dayOfMonth}",
                                                         fontSize = 11.5.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         fontFamily = NunitoRoundedFamily,
+                                                        style = tnumStyle,
                                                         color = when {
-                                                            isSel -> Color.White
-                                                            hol != null || colIdx == 6 -> Color(0xFFE11D48)
+                                                            isSel -> tokens.tabActiveFg
+                                                            hol != null || colIdx == 6 -> tokens.danger
                                                             else -> tokens.ink
                                                         }
                                                     )
@@ -980,9 +1098,10 @@ fun MainAppScreen(
                                                         fontSize = 8.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         fontFamily = NunitoRoundedFamily,
+                                                        style = tnumStyle,
                                                         color = when {
-                                                            isSel -> Color(0xFFBFDBFE)
-                                                            isSpec -> Color(0xFFD97706)
+                                                            isSel -> tokens.tabActiveFg.copy(alpha = 0.72f)
+                                                            isSpec -> if (tokens.isDark) Color(0xFFFBBF24) else CoolPalette.LunarAmber
                                                             else -> tokens.muted
                                                         }
                                                     )
@@ -996,7 +1115,7 @@ fun MainAppScreen(
                                                                 modifier = Modifier
                                                                     .size(4.dp)
                                                                     .clip(CircleShape)
-                                                                    .background(if (isSel) Color(0xFF93C5FD) else Color(ev.color))
+                                                                    .background(if (isSel) tokens.accent else Color(ev.color))
                                                             )
                                                         }
                                                     }
@@ -1017,30 +1136,32 @@ fun MainAppScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(22.dp))
+                                        .clip(RoundedCornerShape(KnRadius.CardOuter))
                                         .background(tokens.cardBg)
-                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                        .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
                                                 text = "${VietnameseLunarCalendar.vietnameseWeekday(selectedDay.dayOfWeek.value)}, ${selectedDay.dayOfMonth}/${selectedDay.monthValue}/${selectedDay.year}",
                                                 fontSize = 15.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = tokens.ink,
-                                                fontFamily = NunitoRoundedFamily
+                                                fontFamily = NunitoRoundedFamily,
+                                                style = tnumStyle
                                             )
                                             Text(
                                                 text = "Âm lịch ${lunar.day}/${lunar.month}${if (lunar.isLeap) " Nhuận" else ""} · Ngày ${cc.day}",
                                                 fontSize = 11.5.sp,
                                                 color = tokens.ink2,
-                                                fontFamily = NunitoRoundedFamily
+                                                fontFamily = NunitoRoundedFamily,
+                                                style = tnumStyle
                                             )
                                         }
                                         if (hol != null) {
@@ -1048,11 +1169,11 @@ fun MainAppScreen(
                                                 text = hol,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(0xFFE11D48),
+                                                color = tokens.danger,
                                                 modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(Color(0x26E11D48))
-                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(tokens.dangerSoft)
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                                             )
                                         }
                                     }
@@ -1065,7 +1186,7 @@ fun MainAppScreen(
 
                                     // Events Header + Add Button
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -1074,13 +1195,15 @@ fun MainAppScreen(
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = tokens.ink,
-                                            fontFamily = NunitoRoundedFamily
+                                            fontFamily = NunitoRoundedFamily,
+                                            style = tnumStyle
                                         )
                                         Row(
                                             modifier = Modifier
-                                                .clip(CircleShape)
+                                                .height(32.dp)
+                                                .clip(RoundedCornerShape(8.dp))
                                                 .background(tokens.btnBg)
-                                                .clickable {
+                                                .knTactileClickable(pressScale = KnPressScale.BUTTON) {
                                                     if (!hasWriteCalendarPerm) {
                                                         permissionLauncher.launch(
                                                             arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
@@ -1090,11 +1213,11 @@ fun MainAppScreen(
                                                         showEventDialog = true
                                                     }
                                                 }
-                                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                                                .padding(start = 8.dp, end = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            Icon(Icons.Rounded.Add, contentDescription = null, tint = tokens.btnFg, modifier = Modifier.size(13.dp))
+                                            Icon(Icons.Rounded.Add, contentDescription = null, tint = tokens.btnFg, modifier = Modifier.size(14.dp))
                                             Text("Thêm mới", color = tokens.btnFg, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
                                         }
                                     }
@@ -1103,9 +1226,9 @@ fun MainAppScreen(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(16.dp))
+                                                .clip(RoundedCornerShape(12.dp))
                                                 .background(tokens.subTile)
-                                                .clickable {
+                                                .knTactileClickable(pressScale = KnPressScale.BUTTON) {
                                                     permissionLauncher.launch(
                                                         arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
                                                     )
@@ -1113,7 +1236,7 @@ fun MainAppScreen(
                                                 .padding(12.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text("Cấp quyền Đọc & Ghi Calendar để đồng bộ 2 chiều", color = CoolPalette.Cobalt, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                            Text("Cấp quyền Đọc & Ghi Calendar để đồng bộ 2 chiều", color = tokens.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
                                         }
                                     } else if (dayEvents.isEmpty()) {
                                         Text(
@@ -1123,7 +1246,7 @@ fun MainAppScreen(
                                             fontFamily = NunitoRoundedFamily,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(16.dp))
+                                                .clip(RoundedCornerShape(12.dp))
                                                 .background(tokens.subTile)
                                                 .padding(12.dp)
                                         )
@@ -1133,9 +1256,9 @@ fun MainAppScreen(
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .clip(RoundedCornerShape(12.dp))
                                                         .background(tokens.subTile)
-                                                        .clickable {
+                                                        .knTactileClickable(pressScale = KnPressScale.NONE) {
                                                             if (!hasWriteCalendarPerm) {
                                                                 permissionLauncher.launch(
                                                                     arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
@@ -1152,7 +1275,7 @@ fun MainAppScreen(
                                                     Box(
                                                         modifier = Modifier
                                                             .padding(top = 5.dp)
-                                                            .size(10.dp)
+                                                            .size(8.dp)
                                                             .clip(CircleShape)
                                                             .background(Color(ev.color))
                                                     )
@@ -1172,12 +1295,14 @@ fun MainAppScreen(
                                                                 overflow = TextOverflow.Ellipsis,
                                                                 modifier = Modifier.weight(1f)
                                                             )
+                                                            Spacer(modifier = Modifier.width(8.dp))
                                                             Text(
                                                                 text = ev.formattedTimeRange(),
-                                                                color = CoolPalette.Cobalt,
+                                                                color = tokens.accent,
                                                                 fontSize = 10.sp,
                                                                 fontWeight = FontWeight.Bold,
-                                                                fontFamily = NunitoRoundedFamily
+                                                                fontFamily = NunitoRoundedFamily,
+                                                                style = tnumStyle
                                                             )
                                                         }
                                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1217,13 +1342,13 @@ fun MainAppScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(24.dp))
+                                        .clip(RoundedCornerShape(KnRadius.CardOuter))
                                         .background(tokens.cardStrongBg)
-                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
-                                        .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Column {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text("Bộ 3 ảnh nền vuốt trên màn chờ", color = tokens.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
                                         Text("Vuốt ngang trên ảnh nền để đổi · Ghi nhớ đúng ảnh đang chọn", color = tokens.muted, fontSize = 11.sp, fontFamily = NunitoRoundedFamily)
                                     }
@@ -1235,19 +1360,19 @@ fun MainAppScreen(
                                             Column(
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .border(
-                                                        width = if (isActive) 2.dp else 1.dp,
-                                                        color = if (isActive) CoolPalette.Cobalt else tokens.cardBorder,
-                                                        shape = RoundedCornerShape(16.dp)
-                                                    )
+                                                    .clip(RoundedCornerShape(12.dp))
                                                     .background(tokens.subTile)
+                                                    .then(
+                                                        if (isActive) Modifier.border(1.5.dp, tokens.accent, RoundedCornerShape(12.dp)) else Modifier
+                                                    )
                                             ) {
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .height(78.dp)
-                                                        .clickable { scope.launch { settingsRepository.setActiveSlotIndex(idx) } }
+                                                        .knTactileClickable(pressScale = KnPressScale.NONE) {
+                                                            scope.launch { settingsRepository.setActiveSlotIndex(idx) }
+                                                        }
                                                 ) {
                                                     if (!slotUri.isNullOrBlank()) {
                                                         AsyncImage(
@@ -1264,10 +1389,11 @@ fun MainAppScreen(
                                                         fontSize = 9.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = Color.White,
+                                                        style = tnumStyle,
                                                         modifier = Modifier
-                                                            .padding(5.dp)
-                                                            .clip(CircleShape)
-                                                            .background(Color.Black.copy(alpha = 0.45f))
+                                                            .padding(6.dp)
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(Color.Black.copy(alpha = 0.56f))
                                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                                     )
                                                 }
@@ -1280,11 +1406,11 @@ fun MainAppScreen(
                                                     fontFamily = NunitoRoundedFamily,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .clickable {
+                                                        .knTactileClickable(pressScale = KnPressScale.CHIP) {
                                                             pickingSlot = idx
                                                             photoPicker.launch(arrayOf("image/*"))
                                                         }
-                                                        .padding(vertical = 6.dp)
+                                                        .padding(vertical = 8.dp)
                                                 )
                                             }
                                         }
@@ -1298,6 +1424,9 @@ fun MainAppScreen(
                                     onApplyPreset = { preset ->
                                         scope.launch { settingsRepository.applyStackedDeckPreset(preset) }
                                     },
+                                    onSelectBackgroundStyle = { style ->
+                                        scope.launch { settingsRepository.setStackedDeckBackgroundStyle(style) }
+                                    },
                                     onSetLayerColor = { layer, argb ->
                                         scope.launch { settingsRepository.setStackedDeckLayerColor(layer, argb) }
                                     },
@@ -1305,7 +1434,12 @@ fun MainAppScreen(
                                         baseImagePicker.launch(arrayOf("image/*"))
                                     },
                                     onClearBaseImage = {
-                                        scope.launch { settingsRepository.setStackedDeckBaseImageUri(null) }
+                                        scope.launch {
+                                            settingsRepository.setStackedDeckBaseImageUri(null)
+                                            if (settings.stackedDeckBackgroundStyle == StackedDeckBackgroundStyle.CUSTOM_PHOTO) {
+                                                settingsRepository.setStackedDeckBackgroundStyle(StackedDeckBackgroundStyle.OP1_CONSOLE)
+                                            }
+                                        }
                                     },
                                     onPickClockImage = {
                                         clockImagePicker.launch(arrayOf("image/*"))
@@ -1324,19 +1458,19 @@ fun MainAppScreen(
                             }
                         }
 
-                        // WAKE ANIMATION TOGGLE (User Request #1!)
+                        // WAKE ANIMATION TOGGLE
                         item {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
                                     .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                    .padding(16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text("Hiệu ứng trượt ảnh khi mở màn hình", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
                                     Text("Bật hoặc tắt animation trượt hình nền xuống khi đánh thức máy", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
                                 }
@@ -1353,15 +1487,15 @@ fun MainAppScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
                                     .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .padding(14.dp),
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                    .padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Vùng tránh cảm biến vân tay (FOD)", color = tokens.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = NunitoRoundedFamily)
-                                    Text("${settings.fodHeightDp} dp", color = CoolPalette.Cobalt, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                    Text("${settings.fodHeightDp} dp", color = tokens.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily, style = tnumStyle)
                                 }
                                 Slider(
                                     value = settings.fodHeightDp.toFloat(),
@@ -1369,12 +1503,12 @@ fun MainAppScreen(
                                         scope.launch { settingsRepository.setFodHeightDp(valDp.roundToInt()) }
                                     },
                                     valueRange = 80f..180f,
-                                    colors = SliderDefaults.colors(thumbColor = CoolPalette.Cobalt, activeTrackColor = CoolPalette.Cobalt)
+                                    colors = SliderDefaults.colors(thumbColor = tokens.accent, activeTrackColor = tokens.accent)
                                 )
                                 if (settings.lockScreenTheme == LockScreenTheme.CLASSIC_GLASS) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("Tỷ lệ khung ảnh phía trên", color = tokens.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = NunitoRoundedFamily)
-                                        Text("${(settings.topSplitRatio * 100).roundToInt()}%", color = CoolPalette.Cobalt, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                        Text("${(settings.topSplitRatio * 100).roundToInt()}%", color = tokens.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily, style = tnumStyle)
                                     }
                                     Slider(
                                         value = settings.topSplitRatio,
@@ -1382,7 +1516,7 @@ fun MainAppScreen(
                                             scope.launch { settingsRepository.setTopSplitRatio(ratio) }
                                         },
                                         valueRange = 0.30f..0.44f,
-                                        colors = SliderDefaults.colors(thumbColor = CoolPalette.Cobalt, activeTrackColor = CoolPalette.Cobalt)
+                                        colors = SliderDefaults.colors(thumbColor = tokens.accent, activeTrackColor = tokens.accent)
                                     )
                                 }
                             }
@@ -1395,94 +1529,86 @@ fun MainAppScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(24.dp))
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
                                     .background(tokens.cardStrongBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Column {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text("Giao diện bên trong App KLock", color = tokens.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
-                                    Text("Chỉ đổi nền Sáng / Tối cho App — giữ nguyên kính mờ màn chờ", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
+                                    Text("Chỉ đổi nền Sáng / Tối cho App — giữ nguyên màn chờ", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
                                 }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(
-                                        AppThemeMode.LIGHT to "Sáng",
-                                        AppThemeMode.DARK to "Tối",
-                                        AppThemeMode.SYSTEM to "Hệ thống"
-                                    ).forEach { (mode, label) ->
-                                        val selected = settings.appThemeMode == mode
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(if (selected) tokens.tabActiveBg else tokens.subTile)
-                                                .clickable { scope.launch { settingsRepository.setAppThemeMode(mode) } }
-                                                .padding(vertical = 10.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                color = if (selected) tokens.tabActiveFg else tokens.ink,
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                fontFamily = NunitoRoundedFamily
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Bật màn hình chờ KLock", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
-                                    Text("Hỗ trợ Android 8.0+ (Xiaomi, Samsung, Pixel, OPPO...)", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
-                                }
-                                Switch(
-                                    checked = settings.lockScreenEnabled,
-                                    onCheckedChange = { enabled ->
-                                        scope.launch {
-                                            settingsRepository.setLockScreenEnabled(enabled)
-                                            if (enabled) LockScreenService.start(context)
-                                            else LockScreenService.stop(context)
-                                        }
-                                    }
+                                val themeModes = listOf(AppThemeMode.LIGHT, AppThemeMode.DARK, AppThemeMode.SYSTEM)
+                                KnSlidingSegmentedControl(
+                                    items = listOf("Sáng", "Tối", "Hệ thống"),
+                                    selectedIndex = themeModes.indexOf(settings.appThemeMode).coerceAtLeast(0),
+                                    onSelect = { idx ->
+                                        scope.launch { settingsRepository.setAppThemeMode(themeModes[idx]) }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
 
+                        // Grouped Lock Screen + Pre-stage Toggles Card
                         item {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
                                     .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Chế độ nằm sẵn (Mở tức thì)", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
-                                    Text("Chuẩn bị sẵn lúc tắt máy + Cache RAM để hiện ngay ~0ms trên máy yếu", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
-                                }
-                                Switch(
-                                    checked = settings.prestageEnabled,
-                                    onCheckedChange = { enabled ->
-                                        scope.launch { settingsRepository.setPrestageEnabled(enabled) }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Bật màn hình chờ KLock", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                        Text("Hỗ trợ Android 8.0+ (Xiaomi, Samsung, Pixel, OPPO...)", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
                                     }
+                                    Switch(
+                                        checked = settings.lockScreenEnabled,
+                                        onCheckedChange = { enabled ->
+                                            scope.launch {
+                                                settingsRepository.setLockScreenEnabled(enabled)
+                                                if (enabled) LockScreenService.start(context)
+                                                else LockScreenService.stop(context)
+                                            }
+                                        }
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .height(1.dp)
+                                        .background(tokens.line)
                                 )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Chế độ nằm sẵn (Mở tức thì)", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                        Text("Chuẩn bị sẵn lúc tắt máy + Cache RAM để hiện ngay ~0ms trên máy yếu", color = tokens.muted, fontSize = 10.5.sp, fontFamily = NunitoRoundedFamily)
+                                    }
+                                    Switch(
+                                        checked = settings.prestageEnabled,
+                                        onCheckedChange = { enabled ->
+                                            scope.launch { settingsRepository.setPrestageEnabled(enabled) }
+                                        }
+                                    )
+                                }
                             }
                         }
 
@@ -1490,13 +1616,13 @@ fun MainAppScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
                                     .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .padding(14.dp),
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                    .padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Quyền hệ thống & Xiaomi HyperOS", color = tokens.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                Text("Quyền hệ thống & Xiaomi HyperOS", color = tokens.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily, modifier = Modifier.padding(bottom = 4.dp))
                                 PermissionRow("Đọc & Ghi Google Calendar", hasCalendarPerm && hasWriteCalendarPerm, tokens) {
                                     val perms = buildList {
                                         add(Manifest.permission.READ_CALENDAR)
@@ -1517,7 +1643,7 @@ fun MainAppScreen(
                                 PermissionRow("Bỏ tối ưu pin (Chạy nền ổn định)", hasBatteryOptIgnored, tokens) {
                                     XiaomiHyperOsHelper.openBatteryUnrestricted(context)
                                 }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SmallActionButton("Quyền HyperOS", tokens, Modifier.weight(1f)) {
                                         XiaomiHyperOsHelper.openXiaomiOtherPermissions(context)
                                     }
@@ -1532,35 +1658,22 @@ fun MainAppScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
                                     .background(tokens.cardBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text("Vị trí Thời tiết & Mặt trời", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    (DeviceInfoHelper.CITIES.map { it.key to it.label } + ("gps" to "GPS")).forEach { (key, label) ->
-                                        val selected = settings.cityKey == key
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(CircleShape)
-                                                .background(if (selected) tokens.tabActiveBg else tokens.subTile)
-                                                .clickable { scope.launch { settingsRepository.setCityKey(key) } }
-                                                .padding(vertical = 8.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (selected) tokens.tabActiveFg else tokens.ink,
-                                                fontFamily = NunitoRoundedFamily
-                                            )
-                                        }
-                                    }
-                                }
+                                val cityOptions = DeviceInfoHelper.CITIES.map { it.key to it.label } + ("gps" to "GPS")
+                                KnSlidingSegmentedControl(
+                                    items = cityOptions.map { it.second },
+                                    selectedIndex = cityOptions.indexOfFirst { it.first == settings.cityKey }.coerceAtLeast(0),
+                                    onSelect = { idx ->
+                                        scope.launch { settingsRepository.setCityKey(cityOptions[idx].first) }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
 
@@ -1569,20 +1682,22 @@ fun MainAppScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(22.dp))
+                                        .clip(RoundedCornerShape(KnRadius.CardOuter))
                                         .background(tokens.cardBg)
-                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(22.dp))
-                                        .padding(14.dp),
+                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                        .padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Text("Nguồn Google Calendar", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                    Text("Nguồn Google Calendar", color = tokens.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily, modifier = Modifier.padding(bottom = 4.dp))
                                     deviceCalendars.forEach { cal ->
                                         val enabled = cal.id.toString() !in settings.disabledCalendarIds
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable { scope.launch { settingsRepository.toggleCalendarEnabled(cal.id) } }
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .knTactileClickable(pressScale = KnPressScale.NONE) {
+                                                    scope.launch { settingsRepository.toggleCalendarEnabled(cal.id) }
+                                                }
                                                 .padding(vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
@@ -1616,44 +1731,78 @@ fun MainAppScreen(
             }
         }
 
-        // Floating Aurora Frosted Tab Bar
-        Row(
+        // Knowns UI Floating Bottom Tab Bar (single GPU-translated sliding pill, no first-paint slide)
+        val tabIndex = AuroraTab.entries.indexOf(activeTab).coerceAtLeast(0)
+        val reduceMotion = rememberReducedMotion()
+        val navIndicator = remember { Animatable(tabIndex.toFloat()) }
+        var navInitialized by remember { mutableStateOf(false) }
+        LaunchedEffect(tabIndex, reduceMotion) {
+            if (!navInitialized || reduceMotion) {
+                navIndicator.snapTo(tabIndex.toFloat())
+                navInitialized = true
+            } else {
+                navIndicator.animateTo(tabIndex.toFloat(), KnMotion.SpringGlide)
+            }
+        }
+        val density = LocalDensity.current
+
+        BoxWithConstraints(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 14.dp, bottom = navBarBottom + 10.dp)
+                .padding(start = 16.dp, end = 16.dp, bottom = navBarBottom + 12.dp)
+                .shadow(elevation = 8.dp, shape = RoundedCornerShape(KnRadius.CardOuter), clip = false)
                 .height(60.dp)
-                .clip(RoundedCornerShape(30.dp))
+                .clip(RoundedCornerShape(KnRadius.CardOuter))
                 .background(tokens.tabBarBg)
-                .border(1.dp, tokens.cardBorder, RoundedCornerShape(30.dp))
-                .padding(5.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                .padding(4.dp)
         ) {
-            AuroraTab.entries.forEach { tab ->
-                val isOn = tab == activeTab
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(if (isOn) tokens.tabActiveBg else Color.Transparent)
-                        .clickable { activeTab = tab },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        tint = if (isOn) tokens.tabActiveFg else tokens.tabIdle,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = tab.label,
-                        color = if (isOn) tokens.tabActiveFg else tokens.tabIdle,
-                        fontSize = 9.5.sp,
-                        fontWeight = if (isOn) FontWeight.Bold else FontWeight.SemiBold,
-                        fontFamily = NunitoRoundedFamily
-                    )
+            val tabWidth = maxWidth / AuroraTab.entries.size
+            val tabWidthPx = with(density) { tabWidth.toPx() }
+
+            // Concentric inner pill (16 - 4 = 12dp)
+            Box(
+                modifier = Modifier
+                    .width(tabWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        translationX = navIndicator.value * tabWidthPx
+                    }
+                    .clip(RoundedCornerShape(KnRadius.CardInner))
+                    .background(tokens.tabActiveBg)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AuroraTab.entries.forEach { tab ->
+                    val isOn = tab == activeTab
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(KnRadius.CardInner))
+                            .knTactileClickable(pressScale = KnPressScale.NONE) { activeTab = tab },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (isOn) tokens.tabActiveFg else tokens.tabIdle,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = tab.label,
+                            color = if (isOn) tokens.tabActiveFg else tokens.tabIdle,
+                            fontSize = 10.sp,
+                            fontWeight = if (isOn) FontWeight.Bold else FontWeight.SemiBold,
+                            fontFamily = NunitoRoundedFamily,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -1716,20 +1865,22 @@ private fun MiniYearMonthCard(
     onClick: () -> Unit
 ) {
     val cells = remember(yearMonth) { buildMonthGrid(yearMonth) }
+    val tnum = remember { TextStyle(fontFeatureSettings = "tnum") }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(tokens.subTile)
-            .clickable { onClick() }
+            .knTactileClickable(pressScale = KnPressScale.CHIP, onClick = onClick)
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Text(
             text = "Tháng ${yearMonth.monthValue}",
-            color = if (yearMonth == YearMonth.from(today)) CoolPalette.Cobalt else tokens.ink,
+            color = if (yearMonth == YearMonth.from(today)) tokens.accent else tokens.ink,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.ExtraBold,
-            fontFamily = NunitoRoundedFamily
+            fontFamily = NunitoRoundedFamily,
+            style = tnum
         )
         cells.chunked(7).forEach { week ->
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -1747,11 +1898,11 @@ private fun MiniYearMonthCard(
                             Box(
                                 modifier = Modifier
                                     .size(12.dp)
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(
                                         when {
-                                            isToday -> CoolPalette.Cobalt
-                                            hasEv -> CoolPalette.Cobalt.copy(alpha = 0.22f)
+                                            isToday -> tokens.tabActiveBg
+                                            hasEv -> tokens.accentSoft
                                             else -> Color.Transparent
                                         }
                                     ),
@@ -1762,9 +1913,10 @@ private fun MiniYearMonthCard(
                                     fontSize = 7.sp,
                                     lineHeight = 8.sp,
                                     fontWeight = if (isToday || hasEv) FontWeight.ExtraBold else FontWeight.Medium,
+                                    style = tnum,
                                     color = when {
-                                        isToday -> Color.White
-                                        colIdx == 6 -> Color(0xFFE11D48)
+                                        isToday -> tokens.tabActiveFg
+                                        colIdx == 6 -> tokens.danger
                                         else -> tokens.ink
                                     }
                                 )
@@ -1807,6 +1959,27 @@ private fun EventEditorDialog(
         )
     }
 
+    val reduceMotion = rememberReducedMotion()
+    var entered by remember { mutableStateOf(reduceMotion) }
+    LaunchedEffect(Unit) { entered = true }
+    val enterScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.96f,
+        animationSpec = tween(if (reduceMotion) 0 else KnMotion.BaseMs, easing = KnMotion.EaseOut),
+        label = "eventDlgScale"
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(if (reduceMotion) 0 else KnMotion.BaseMs, easing = KnMotion.EaseOut),
+        label = "eventDlgAlpha"
+    )
+    val risePx = with(LocalDensity.current) { 4.dp.toPx() }
+    val enterY by animateFloatAsState(
+        targetValue = if (entered) 0f else risePx,
+        animationSpec = tween(if (reduceMotion) 0 else KnMotion.BaseMs, easing = KnMotion.EaseOut),
+        label = "eventDlgY"
+    )
+    val tnum = remember { TextStyle(fontFeatureSettings = "tnum") }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1815,11 +1988,17 @@ private fun EventEditorDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(if (tokens.isDark) Color(0xFF14213D) else Color(0xFFF6F9FF))
-                .border(1.dp, tokens.cardBorder, RoundedCornerShape(26.dp))
+                .graphicsLayer {
+                    scaleX = enterScale
+                    scaleY = enterScale
+                    alpha = enterAlpha
+                    translationY = enterY
+                }
+                .clip(RoundedCornerShape(KnRadius.CardOuter))
+                .background(tokens.cardStrongBg)
+                .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1835,10 +2014,10 @@ private fun EventEditorDialog(
                 )
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(tokens.subTile)
-                        .clickable { onDismiss() },
+                        .knTactileClickable(pressScale = KnPressScale.CHIP) { onDismiss() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = "Đóng", tint = tokens.ink, modifier = Modifier.size(16.dp))
@@ -1850,18 +2029,18 @@ private fun EventEditorDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     writableCalendars.forEach { cal ->
                         val active = cal.id == selectedCalId
                         Row(
                             modifier = Modifier
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(if (active) tokens.tabActiveBg else tokens.subTile)
-                                .clickable { selectedCalId = cal.id }
+                                .knTactileClickable(pressScale = KnPressScale.CHIP) { selectedCalId = cal.id }
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(cal.color)))
                             Text(
@@ -1879,9 +2058,9 @@ private fun EventEditorDialog(
             val fieldColors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = tokens.ink,
                 unfocusedTextColor = tokens.ink,
-                focusedBorderColor = CoolPalette.Cobalt,
+                focusedBorderColor = tokens.accent,
                 unfocusedBorderColor = tokens.line,
-                focusedLabelColor = CoolPalette.Cobalt,
+                focusedLabelColor = tokens.accent,
                 unfocusedLabelColor = tokens.muted
             )
 
@@ -1890,7 +2069,7 @@ private fun EventEditorDialog(
                 onValueChange = { title = it },
                 label = { Text("Tiêu đề sự kiện", fontFamily = NunitoRoundedFamily) },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(KnRadius.Control),
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1899,7 +2078,7 @@ private fun EventEditorDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(KnRadius.Control))
                     .background(tokens.subTile)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1912,11 +2091,12 @@ private fun EventEditorDialog(
                         color = tokens.ink,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = NunitoRoundedFamily
+                        fontFamily = NunitoRoundedFamily,
+                        style = tnum
                     )
                     SmallNavPill("›", tokens) { date = date.plusDays(1) }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Cả ngày", color = tokens.ink2, fontSize = 11.sp, fontFamily = NunitoRoundedFamily)
                     Switch(checked = allDay, onCheckedChange = { allDay = it })
                 }
@@ -1927,9 +2107,10 @@ private fun EventEditorDialog(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(KnRadius.Control))
                             .background(tokens.subTile)
-                            .clickable {
+                            .knTactileClickable(pressScale = KnPressScale.CHIP) {
                                 TimePickerDialog(context, { _, h, m ->
                                     startH = h; startM = m
                                     if (endH < h || (endH == h && endM <= m)) {
@@ -1937,8 +2118,7 @@ private fun EventEditorDialog(
                                         endM = m
                                     }
                                 }, startH, startM, true).show()
-                            }
-                            .padding(vertical = 10.dp),
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -1946,20 +2126,21 @@ private fun EventEditorDialog(
                             color = tokens.ink,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = NunitoRoundedFamily
+                            fontFamily = NunitoRoundedFamily,
+                            style = tnum
                         )
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(KnRadius.Control))
                             .background(tokens.subTile)
-                            .clickable {
+                            .knTactileClickable(pressScale = KnPressScale.CHIP) {
                                 TimePickerDialog(context, { _, h, m ->
                                     endH = h; endM = m
                                 }, endH, endM, true).show()
-                            }
-                            .padding(vertical = 10.dp),
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -1967,7 +2148,8 @@ private fun EventEditorDialog(
                             color = tokens.ink,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = NunitoRoundedFamily
+                            fontFamily = NunitoRoundedFamily,
+                            style = tnum
                         )
                     }
                 }
@@ -1978,7 +2160,7 @@ private fun EventEditorDialog(
                 onValueChange = { location = it },
                 label = { Text("Địa điểm (tùy chọn)", fontFamily = NunitoRoundedFamily) },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(KnRadius.Control),
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1988,7 +2170,7 @@ private fun EventEditorDialog(
                 onValueChange = { description = it },
                 label = { Text("Ghi chú (tùy chọn)", fontFamily = NunitoRoundedFamily) },
                 maxLines = 2,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(KnRadius.Control),
                 colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1997,32 +2179,33 @@ private fun EventEditorDialog(
                 if (existingEvent != null) {
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0x22E11D48))
-                            .clickable { onDelete(existingEvent.eventId) }
-                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(KnRadius.Control))
+                            .background(tokens.dangerSoft)
+                            .knTactileClickable(pressScale = KnPressScale.BUTTON) { onDelete(existingEvent.eventId) }
+                            .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = Color(0xFFE11D48), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = tokens.danger, modifier = Modifier.size(18.dp))
                     }
                 }
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(CircleShape)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(KnRadius.Control))
                         .background(tokens.btnBg)
-                        .clickable {
+                        .knTactileClickable(pressScale = KnPressScale.BUTTON) {
                             if (title.isBlank()) {
                                 Toast.makeText(context, "Vui lòng nhập tiêu đề sự kiện", Toast.LENGTH_SHORT).show()
-                                return@clickable
+                                return@knTactileClickable
                             }
                             if (selectedCalId < 0L) {
                                 Toast.makeText(context, "Chưa tìm thấy tài khoản Google Calendar có quyền ghi", Toast.LENGTH_SHORT).show()
-                                return@clickable
+                                return@knTactileClickable
                             }
                             onSave(selectedCalId, title, description, location, date, startH, startM, endH, endM, allDay)
-                        }
-                        .padding(vertical = 11.dp),
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -2063,13 +2246,13 @@ private fun requestPinLunarWidget(context: Context) {
 private fun SmallNavPill(label: String, tokens: AuroraTokens, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(28.dp)
-            .clip(CircleShape)
+            .size(32.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(tokens.subTile)
-            .clickable { onClick() },
+            .knTactileClickable(pressScale = KnPressScale.CHIP, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = tokens.ink2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = tokens.ink2, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -2077,10 +2260,11 @@ private fun SmallNavPill(label: String, tokens: AuroraTokens, onClick: () -> Uni
 private fun CanChiTile(label: String, value: String, tokens: AuroraTokens, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(tokens.subTile)
             .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(label, color = tokens.muted, fontSize = 9.5.sp, fontFamily = NunitoRoundedFamily)
         Text(value, color = tokens.ink, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
@@ -2092,24 +2276,25 @@ private fun PermissionRow(label: String, granted: Boolean, tokens: AuroraTokens,
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(tokens.subTile)
-            .clickable { onClick() }
+            .knTactileClickable(pressScale = KnPressScale.NONE, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = tokens.ink, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, fontFamily = NunitoRoundedFamily)
+        Text(label, color = tokens.ink, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, fontFamily = NunitoRoundedFamily, modifier = Modifier.weight(1f).padding(end = 8.dp))
         Text(
             text = if (granted) "Đã bật" else "Cấp quyền",
-            color = if (granted) Color(0xFF10B981) else Color.White,
+            color = if (granted) tokens.success else tokens.accentFg,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = NunitoRoundedFamily,
             modifier = Modifier
-                .clip(CircleShape)
-                .background(if (granted) Color(0x2410B981) else CoolPalette.Cobalt)
-                .padding(horizontal = 9.dp, vertical = 3.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (granted) tokens.successSoft else tokens.accent)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
         )
     }
 }
@@ -2118,13 +2303,13 @@ private fun PermissionRow(label: String, granted: Boolean, tokens: AuroraTokens,
 private fun SmallActionButton(label: String, tokens: AuroraTokens, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .height(40.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(tokens.subTile)
-            .clickable { onClick() }
-            .padding(vertical = 9.dp),
+            .knTactileClickable(pressScale = KnPressScale.BUTTON, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = tokens.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = NunitoRoundedFamily)
+        Text(label, color = tokens.ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = NunitoRoundedFamily)
     }
 }
 

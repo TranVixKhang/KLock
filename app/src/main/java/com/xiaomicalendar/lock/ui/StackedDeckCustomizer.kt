@@ -42,11 +42,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -58,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.xiaomicalendar.lock.data.AppSettings
 import com.xiaomicalendar.lock.data.LockScreenTheme
+import com.xiaomicalendar.lock.data.StackedDeckBackgroundStyle
 import com.xiaomicalendar.lock.data.StackedDeckColorSwatches
 import com.xiaomicalendar.lock.data.StackedDeckLayer
 import com.xiaomicalendar.lock.data.StackedDeckPreset
@@ -66,11 +72,15 @@ import com.xiaomicalendar.lock.data.argbLongToHsv
 import com.xiaomicalendar.lock.data.contrastingInkColor
 import com.xiaomicalendar.lock.data.formatHexColor
 import com.xiaomicalendar.lock.data.hsvToArgbLong
+import com.xiaomicalendar.lock.data.isLightColor
 import com.xiaomicalendar.lock.data.parseHexColorOrNull
-import com.xiaomicalendar.lock.ui.theme.ClockCondensedFamily
+import com.xiaomicalendar.lock.ui.theme.ClockThinCondensedFamily
 import com.xiaomicalendar.lock.ui.theme.CoolPalette
+import com.xiaomicalendar.lock.ui.theme.KnPressScale
+import com.xiaomicalendar.lock.ui.theme.KnRadius
 import com.xiaomicalendar.lock.ui.theme.LocalAuroraTokens
 import com.xiaomicalendar.lock.ui.theme.NunitoRoundedFamily
+import com.xiaomicalendar.lock.ui.theme.knTactileClickable
 import kotlin.math.roundToInt
 
 private val HueSpectrumColors = listOf(
@@ -97,13 +107,13 @@ fun LockScreenThemeSelectorCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(KnRadius.CardOuter))
             .background(tokens.cardStrongBg)
-            .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = "Phong cách màn hình khóa",
                 color = tokens.ink,
@@ -121,7 +131,7 @@ fun LockScreenThemeSelectorCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ThemeOptionTile(
                 title = "Kính Mờ",
@@ -153,32 +163,26 @@ private fun ThemeOptionTile(
     preview: @Composable () -> Unit
 ) {
     val tokens = LocalAuroraTokens.current
-    val shape = RoundedCornerShape(18.dp)
-    val tileBg = if (selected) {
-        CoolPalette.Cobalt.copy(alpha = if (tokens.isDark) 0.18f else 0.08f)
-    } else {
-        tokens.subTile
-    }
+    val shape = RoundedCornerShape(12.dp)
+    val tileBg = if (selected) tokens.accentSoft else tokens.subTile
 
     Column(
         modifier = modifier
             .clip(shape)
             .background(tileBg)
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) CoolPalette.Cobalt else tokens.cardBorder,
-                shape = shape
+            .then(
+                if (selected) Modifier.border(1.5.dp, tokens.accent, shape) else Modifier
             )
-            .clickable(onClick = onClick)
+            .knTactileClickable(pressScale = KnPressScale.CHIP, onClick = onClick)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(106.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .border(0.75.dp, Color.Black.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                .height(104.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .border(0.75.dp, tokens.line, RoundedCornerShape(8.dp))
         ) {
             preview()
             if (selected) {
@@ -186,17 +190,16 @@ private fun ThemeOptionTile(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
-                        .size(20.dp)
+                        .size(18.dp)
                         .clip(CircleShape)
-                        .background(CoolPalette.Cobalt)
-                        .border(1.5.dp, Color.White, CircleShape),
+                        .background(tokens.accent),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = "Đang chọn",
-                        tint = Color.White,
-                        modifier = Modifier.size(12.dp)
+                        tint = tokens.accentFg,
+                        modifier = Modifier.size(11.dp)
                     )
                 }
             }
@@ -217,11 +220,7 @@ private fun ThemeOptionTile(
             )
             Text(
                 text = subtitle,
-                color = if (selected) {
-                    if (tokens.isDark) DarkAccentText else CoolPalette.Cobalt
-                } else {
-                    tokens.muted
-                },
+                color = if (selected) tokens.accent else tokens.muted,
                 fontSize = 10.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 fontFamily = NunitoRoundedFamily,
@@ -371,44 +370,40 @@ private fun StackedDeckMiniPreview() {
                 .padding(horizontal = 7.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Tall dark clock card with accent border
+            // Tall dark clock card with accent border (thin clock + solar date only, no 3 dots)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(0.64f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(clockBg)
-                    .border(1.2.dp, accent, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                    .border(1.2.dp, accent, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(2.5.dp)
-                        .clip(CircleShape)
-                        .background(clockText.copy(alpha = 0.45f))
+                Text(
+                    text = "T7, 2 Th1",
+                    color = clockText.copy(alpha = 0.78f),
+                    fontSize = 6.sp,
+                    lineHeight = 7.sp,
+                    fontFamily = NunitoRoundedFamily,
+                    style = TextStyle(fontFeatureSettings = "tnum")
                 )
                 Text(
-                    text = "12:58",
+                    text = "09:41",
                     color = clockText,
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = ClockCondensedFamily,
-                    lineHeight = 23.sp,
-                    modifier = Modifier.graphicsLayer { scaleY = 1.22f }
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Light,
+                    fontFamily = ClockThinCondensedFamily,
+                    lineHeight = 27.sp,
+                    style = TextStyle(
+                        fontFeatureSettings = "tnum",
+                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                    ),
+                    modifier = Modifier.graphicsLayer { scaleY = 1.24f }
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    repeat(3) {
-                        Box(
-                            modifier = Modifier
-                                .size(2.5.dp)
-                                .clip(CircleShape)
-                                .background(accent.copy(alpha = 0.85f))
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.height(1.dp))
             }
 
             // Subtle stacked deck lip peeking under clock card
@@ -430,6 +425,7 @@ private fun StackedDeckMiniPreview() {
 fun StackedDeckCustomizerSection(
     settings: AppSettings,
     onApplyPreset: (StackedDeckPreset) -> Unit,
+    onSelectBackgroundStyle: (StackedDeckBackgroundStyle) -> Unit,
     onSetLayerColor: (StackedDeckLayer, Long) -> Unit,
     onPickBaseImage: () -> Unit,
     onClearBaseImage: () -> Unit,
@@ -438,7 +434,7 @@ fun StackedDeckCustomizerSection(
     onPreviewLockScreen: () -> Unit
 ) {
     val tokens = LocalAuroraTokens.current
-    val accentTextColor = if (tokens.isDark) DarkAccentText else CoolPalette.Cobalt
+    val accentTextColor = tokens.accent
 
     var selectedLayer by remember { mutableStateOf(StackedDeckLayer.BASE) }
     val currentLayerArgb = settings.stackedDeckColors.colorFor(selectedLayer)
@@ -500,24 +496,24 @@ fun StackedDeckCustomizerSection(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(11.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. 5 Bộ phối màu chuẩn
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(KnRadius.CardOuter))
                 .background(tokens.cardStrongBg)
-                .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "5 Bộ phối màu chuẩn",
                         color = tokens.ink,
@@ -540,9 +536,9 @@ fun StackedDeckCustomizerSection(
                         fontWeight = FontWeight.Bold,
                         fontFamily = NunitoRoundedFamily,
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(CoolPalette.Cobalt.copy(alpha = if (tokens.isDark) 0.24f else 0.10f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(tokens.accentSoft)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -579,15 +575,30 @@ fun StackedDeckCustomizerSection(
             }
         }
 
-        // 2. Tải ảnh nền (2 ô cạnh nhau: Ảnh lớp Nền & Ảnh thẻ Đồng hồ)
+        // 2. Kiểu hình nền (OP-1 Focus, FB-02 Split, Trơn tối giản, Ảnh tải lên)
+        BackgroundStyleSelectorCard(
+            selectedStyle = settings.stackedDeckBackgroundStyle,
+            baseArgb = if (selectedLayer == StackedDeckLayer.BASE) liveLayerArgb else settings.stackedDeckColors.baseColor,
+            accentArgb = if (selectedLayer == StackedDeckLayer.CLOCK_ACCENT) liveLayerArgb else settings.stackedDeckColors.clockAccentColor,
+            clockCardArgb = if (selectedLayer == StackedDeckLayer.CLOCK_CARD) liveLayerArgb else settings.stackedDeckColors.clockCardColor,
+            baseImageUri = settings.stackedDeckBaseImageUri,
+            onSelectStyle = { style ->
+                onSelectBackgroundStyle(style)
+                if (style == StackedDeckBackgroundStyle.CUSTOM_PHOTO && settings.stackedDeckBaseImageUri.isNullOrBlank()) {
+                    onPickBaseImage()
+                }
+            }
+        )
+
+        // 3. Tải ảnh nền (2 ô cạnh nhau: Ảnh lớp Nền & Ảnh thẻ Đồng hồ)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(KnRadius.CardOuter))
                 .background(tokens.cardStrongBg)
-                .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column {
                 Text(
@@ -645,14 +656,14 @@ fun StackedDeckCustomizerSection(
             }
         }
 
-        // 3. Chỉnh màu riêng 6 lớp
+        // 4. Chỉnh màu riêng 6 lớp
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(KnRadius.CardOuter))
                 .background(tokens.cardStrongBg)
-                .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
-                .padding(14.dp),
+                .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Section header + live color badge
@@ -661,7 +672,7 @@ fun StackedDeckCustomizerSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "Chỉnh màu riêng 6 lớp",
                         color = tokens.ink,
@@ -681,9 +692,8 @@ fun StackedDeckCustomizerSection(
                 Spacer(modifier = Modifier.width(8.dp))
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(tokens.subTile)
-                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(12.dp))
                         .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -691,12 +701,12 @@ fun StackedDeckCustomizerSection(
                     Box(
                         modifier = Modifier
                             .size(16.dp)
-                            .clip(RoundedCornerShape(5.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .background(Color(liveLayerArgb))
                             .border(
                                 width = 0.75.dp,
-                                color = Color(contrastingInkColor(liveLayerArgb)).copy(alpha = 0.28f),
-                                shape = RoundedCornerShape(5.dp)
+                                color = Color(contrastingInkColor(liveLayerArgb)).copy(alpha = 0.24f),
+                                shape = RoundedCornerShape(4.dp)
                             )
                     )
                     Text(
@@ -704,7 +714,8 @@ fun StackedDeckCustomizerSection(
                         color = tokens.ink,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = NunitoRoundedFamily
+                        fontFamily = NunitoRoundedFamily,
+                        style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
             }
@@ -714,33 +725,28 @@ fun StackedDeckCustomizerSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StackedDeckLayer.entries.forEach { layer ->
                     val active = layer == selectedLayer
                     val dotArgb = if (active) liveLayerArgb else settings.stackedDeckColors.colorFor(layer)
                     Row(
                         modifier = Modifier
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(if (active) tokens.tabActiveBg else tokens.subTile)
-                            .border(
-                                width = 1.dp,
-                                color = if (active) CoolPalette.Cobalt else tokens.cardBorder,
-                                shape = CircleShape
-                            )
-                            .clickable {
+                            .knTactileClickable(pressScale = KnPressScale.CHIP) {
                                 if (layer != selectedLayer) {
                                     flushUncommittedSliderEdit()
                                     selectedLayer = layer
                                 }
                             }
-                            .padding(horizontal = 11.dp, vertical = 7.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(11.dp)
+                                .size(10.dp)
                                 .clip(CircleShape)
                                 .background(Color(dotArgb))
                                 .border(
@@ -748,7 +754,7 @@ fun StackedDeckCustomizerSection(
                                     color = if (active) {
                                         tokens.tabActiveFg.copy(alpha = 0.45f)
                                     } else {
-                                        tokens.ink.copy(alpha = 0.25f)
+                                        tokens.ink.copy(alpha = 0.20f)
                                     },
                                     shape = CircleShape
                                 )
@@ -775,22 +781,22 @@ fun StackedDeckCustomizerSection(
                             val isSwatchActive = (liveLayerArgb and 0xFFFFFFL) == (swatchArgb and 0xFFFFFFL)
                             val checkColor = Color(contrastingInkColor(swatchArgb))
                             val neutralBorder = if (tokens.isDark) {
-                                Color.White.copy(alpha = 0.20f)
+                                Color.White.copy(alpha = 0.16f)
                             } else {
-                                Color.Black.copy(alpha = 0.14f)
+                                Color.Black.copy(alpha = 0.10f)
                             }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(38.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(Color(swatchArgb))
                                     .border(
-                                        width = if (isSwatchActive) 2.5.dp else 1.dp,
-                                        color = if (isSwatchActive) CoolPalette.Cobalt else neutralBorder,
-                                        shape = RoundedCornerShape(12.dp)
+                                        width = if (isSwatchActive) 2.dp else 0.75.dp,
+                                        color = if (isSwatchActive) tokens.accent else neutralBorder,
+                                        shape = RoundedCornerShape(8.dp)
                                     )
-                                    .clickable {
+                                    .knTactileClickable(pressScale = KnPressScale.CHIP) {
                                         val (h, s, v) = argbLongToHsv(swatchArgb)
                                         hue = h
                                         saturation = s
@@ -830,7 +836,7 @@ fun StackedDeckCustomizerSection(
             )
 
             // Inline Advanced Controls: Hue, Saturation, Value sliders + Hex OutlinedTextField
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Chỉnh màu chi tiết · ${selectedLayer.label}",
                     color = tokens.ink2,
@@ -898,29 +904,27 @@ fun StackedDeckCustomizerSection(
                     onValueChangeFinished = { flushUncommittedSliderEdit() }
                 )
 
-                Spacer(modifier = Modifier.height(2.dp))
-
                 // #RRGGBB Hex OutlinedTextField
-                val hexErrorColor = if (tokens.isDark) DarkErrorText else LightErrorText
+                val hexErrorColor = tokens.danger
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .padding(top = 8.dp)
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(Color(liveLayerArgb))
                             .border(
-                                width = 1.5.dp,
+                                width = 1.dp,
                                 color = if (isHexError) {
                                     hexErrorColor
                                 } else {
-                                    Color(contrastingInkColor(liveLayerArgb)).copy(alpha = 0.28f)
+                                    Color(contrastingInkColor(liveLayerArgb)).copy(alpha = 0.24f)
                                 },
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(12.dp)
                             )
                     )
                     OutlinedTextField(
@@ -978,11 +982,12 @@ fun StackedDeckCustomizerSection(
                         },
                         textStyle = TextStyle(
                             color = tokens.ink,
-                            fontSize = 13.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = NunitoRoundedFamily
+                            fontFamily = NunitoRoundedFamily,
+                            fontFeatureSettings = "tnum"
                         ),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = tokens.ink,
                             unfocusedTextColor = tokens.ink,
@@ -1002,14 +1007,14 @@ fun StackedDeckCustomizerSection(
             }
         }
 
-        // 4. Nút Xem trước màn hình khóa
+        // 5. Nút Xem trước màn hình khóa (icon-side padding trim + KnPressScale.BUTTON)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(KnRadius.Control))
                 .background(tokens.btnBg)
-                .clickable {
+                .knTactileClickable(pressScale = KnPressScale.BUTTON) {
                     flushUncommittedSliderEdit()
                     onPreviewLockScreen()
                 }
@@ -1042,25 +1047,19 @@ private fun PresetChip(
     onClick: () -> Unit
 ) {
     val tokens = LocalAuroraTokens.current
-    val shape = RoundedCornerShape(16.dp)
-    val chipBg = if (selected) {
-        CoolPalette.Cobalt.copy(alpha = if (tokens.isDark) 0.18f else 0.09f)
-    } else {
-        tokens.subTile
-    }
+    val shape = RoundedCornerShape(12.dp)
+    val chipBg = if (selected) tokens.accentSoft else tokens.subTile
 
     Column(
         modifier = Modifier
-            .width(106.dp)
+            .width(108.dp)
             .clip(shape)
             .background(chipBg)
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) CoolPalette.Cobalt else tokens.cardBorder,
-                shape = shape
+            .then(
+                if (selected) Modifier.border(1.5.dp, tokens.accent, shape) else Modifier
             )
-            .clickable(onClick = onClick)
-            .padding(7.dp),
+            .knTactileClickable(pressScale = KnPressScale.CHIP, onClick = onClick)
+            .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -1159,13 +1158,12 @@ private fun DeckImageSlotCard(
         modifier = modifier
             .clip(cardShape)
             .background(tokens.subTile)
-            .border(1.dp, tokens.cardBorder, cardShape)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(86.dp)
-                .clickable(onClick = onPick)
+                .height(84.dp)
+                .knTactileClickable(pressScale = KnPressScale.NONE, onClick = onPick)
         ) {
             if (hasImage) {
                 AsyncImage(
@@ -1185,7 +1183,7 @@ private fun DeckImageSlotCard(
                                 Modifier.border(
                                     width = 2.dp,
                                     color = Color(accentBorderArgb),
-                                    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                                    shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
                                 )
                             } else {
                                 Modifier
@@ -1225,8 +1223,8 @@ private fun DeckImageSlotCard(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(6.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.52f))
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.56f))
                     .padding(horizontal = 7.dp, vertical = 2.dp)
             )
         }
@@ -1234,18 +1232,18 @@ private fun DeckImageSlotCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(6.dp),
+                .padding(8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(tokens.cardStrongBg)
-                    .border(1.dp, tokens.line, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onPick)
-                    .padding(vertical = 6.dp),
+                    .border(1.dp, tokens.line, RoundedCornerShape(8.dp))
+                    .knTactileClickable(pressScale = KnPressScale.CHIP, onClick = onPick),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -1258,19 +1256,18 @@ private fun DeckImageSlotCard(
                 )
             }
             if (hasImage) {
-                val clearTextColor = if (tokens.isDark) DarkErrorText else LightErrorText
-                val clearBgColor = if (tokens.isDark) Color(0x2EFB7185) else Color(0x22E11D48)
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(clearBgColor)
-                        .clickable(onClick = onClear)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(tokens.dangerSoft)
+                        .knTactileClickable(pressScale = KnPressScale.CHIP, onClick = onClear)
+                        .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Xóa",
-                        color = clearTextColor,
+                        color = tokens.danger,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = NunitoRoundedFamily
@@ -1308,10 +1305,11 @@ private fun GradientColorSlider(
             )
             Text(
                 text = valueLabel,
-                color = if (tokens.isDark) DarkAccentText else CoolPalette.Cobalt,
+                color = tokens.accent,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = NunitoRoundedFamily
+                fontFamily = NunitoRoundedFamily,
+                style = TextStyle(fontFeatureSettings = "tnum")
             )
         }
         Box(
@@ -1337,7 +1335,7 @@ private fun GradientColorSlider(
                 onValueChangeFinished = onValueChangeFinished,
                 valueRange = valueRange,
                 colors = SliderDefaults.colors(
-                    thumbColor = CoolPalette.Cobalt,
+                    thumbColor = tokens.accent,
                     activeTrackColor = Color.Transparent,
                     inactiveTrackColor = Color.Transparent
                 ),
@@ -1347,11 +1345,414 @@ private fun GradientColorSlider(
     }
 }
 
+@Composable
+private fun BackgroundStyleSelectorCard(
+    selectedStyle: StackedDeckBackgroundStyle,
+    baseArgb: Long,
+    accentArgb: Long,
+    clockCardArgb: Long,
+    baseImageUri: String?,
+    onSelectStyle: (StackedDeckBackgroundStyle) -> Unit
+) {
+    val tokens = LocalAuroraTokens.current
+    val rows = remember { StackedDeckBackgroundStyle.entries.chunked(2) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(KnRadius.CardOuter))
+            .background(tokens.cardStrongBg)
+            .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Kiểu hình nền Xếp Lớp",
+                color = tokens.ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = NunitoRoundedFamily
+            )
+            Text(
+                text = "Các nút OP-1 / FB-02 chỉ để trang trí và tự đổi màu theo lớp Nền & Viền nhấn",
+                color = tokens.muted,
+                fontSize = 11.sp,
+                fontFamily = NunitoRoundedFamily
+            )
+        }
+
+        rows.forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                pair.forEach { style ->
+                    val isSelected = style == selectedStyle
+                    val tileShape = RoundedCornerShape(12.dp)
+                    val tileBg = if (isSelected) tokens.accentSoft else tokens.subTile
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(tileShape)
+                            .background(tileBg)
+                            .then(
+                                if (isSelected) Modifier.border(1.5.dp, tokens.accent, tileShape) else Modifier
+                            )
+                            .knTactileClickable(pressScale = KnPressScale.CHIP) {
+                                onSelectStyle(style)
+                            }
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(68.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(0.75.dp, tokens.line, RoundedCornerShape(8.dp))
+                        ) {
+                            when (style) {
+                                StackedDeckBackgroundStyle.OP1_CONSOLE -> Op1StyleMiniPreview(
+                                    baseArgb = baseArgb,
+                                    accentArgb = accentArgb,
+                                    clockCardArgb = clockCardArgb
+                                )
+                                StackedDeckBackgroundStyle.FB02_SPLIT -> Fb02StyleMiniPreview(
+                                    baseArgb = baseArgb,
+                                    accentArgb = accentArgb,
+                                    clockCardArgb = clockCardArgb
+                                )
+                                StackedDeckBackgroundStyle.MINIMAL_SOLID -> MinimalSolidMiniPreview(
+                                    baseArgb = baseArgb,
+                                    accentArgb = accentArgb,
+                                    clockCardArgb = clockCardArgb
+                                )
+                                StackedDeckBackgroundStyle.CUSTOM_PHOTO -> CustomPhotoMiniPreview(
+                                    baseImageUri = baseImageUri,
+                                    baseArgb = baseArgb,
+                                    accentArgb = accentArgb,
+                                    clockCardArgb = clockCardArgb
+                                )
+                            }
+                            if (isSelected) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(tokens.accent),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Đang dùng",
+                                        tint = tokens.accentFg,
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = style.label,
+                                color = tokens.ink,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = NunitoRoundedFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = backgroundStyleSubtitle(style, !baseImageUri.isNullOrBlank()),
+                                color = if (isSelected) tokens.accent else tokens.muted,
+                                fontSize = 9.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontFamily = NunitoRoundedFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun backgroundStyleSubtitle(style: StackedDeckBackgroundStyle, hasPhoto: Boolean): String = when (style) {
+    StackedDeckBackgroundStyle.OP1_CONSOLE -> "Núm xoay, OLED, loa"
+    StackedDeckBackgroundStyle.FB02_SPLIT -> "Chia chữ T, nhãn 3 vạch"
+    StackedDeckBackgroundStyle.MINIMAL_SOLID -> "Màu nền phẳng tinh gọn"
+    StackedDeckBackgroundStyle.CUSTOM_PHOTO -> if (hasPhoto) "Đang dùng ảnh riêng" else "Chạm để chọn ảnh"
+}
+
+@Composable
+private fun Op1StyleMiniPreview(
+    baseArgb: Long,
+    accentArgb: Long,
+    clockCardArgb: Long
+) {
+    val isLight = isLightColor(baseArgb)
+    val accent = Color(accentArgb)
+    val base = Color(baseArgb)
+    val clock = Color(clockCardArgb)
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(base)
+    ) {
+        val w = size.width
+        val h = size.height
+        val pad = 5.dp.toPx()
+
+        // Mini clock card
+        val clkH = h * 0.34f
+        drawRoundRect(
+            color = clock,
+            topLeft = Offset(pad, pad),
+            size = Size(w - pad * 2f, clkH),
+            cornerRadius = CornerRadius(4.dp.toPx())
+        )
+        drawRoundRect(
+            color = accent,
+            topLeft = Offset(pad, pad),
+            size = Size(w - pad * 2f, clkH),
+            cornerRadius = CornerRadius(4.dp.toPx()),
+            style = Stroke(width = 0.9.dp.toPx())
+        )
+
+        val consoleTop = pad + clkH + 6.dp.toPx()
+        val consoleH = (h - consoleTop - pad).coerceAtLeast(16.dp.toPx())
+
+        // Left: knob + LEDs + OLED
+        val knobR = 4.6.dp.toPx()
+        val knobC = Offset(pad + knobR + 1.dp.toPx(), consoleTop + knobR + 0.5.dp.toPx())
+        drawCircle(
+            color = if (isLight) Color(0xFFD1D5DB) else Color(0xFF3F4654),
+            radius = knobR,
+            center = knobC
+        )
+        drawCircle(color = accent, radius = knobR * 0.45f, center = knobC)
+        val ledMuted = if (isLight) Color(0xFF9CA3AF) else Color.White.copy(alpha = 0.25f)
+        for (i in 0 until 4) {
+            drawCircle(
+                color = if (i < 2) accent else ledMuted,
+                radius = 1.2.dp.toPx(),
+                center = Offset(knobC.x + knobR + 4.dp.toPx() + i * 4.dp.toPx(), knobC.y)
+            )
+        }
+        val oledY = consoleTop + consoleH * 0.46f
+        val leftW = (w - pad * 2f) * 0.40f
+        drawRoundRect(
+            color = Color(0xFF0A0B0E),
+            topLeft = Offset(pad, oledY),
+            size = Size(leftW, consoleH * 0.52f),
+            cornerRadius = CornerRadius(2.5.dp.toPx())
+        )
+
+        // Center: PLAY (accent) & PAUSE (charcoal)
+        val midX = pad + leftW + 4.dp.toPx()
+        val midW = (w - pad * 2f) * 0.20f
+        val keyH = (consoleH - 3.dp.toPx()) * 0.5f
+        drawRoundRect(
+            color = accent,
+            topLeft = Offset(midX, consoleTop),
+            size = Size(midW, keyH),
+            cornerRadius = CornerRadius(2.dp.toPx())
+        )
+        drawRoundRect(
+            color = Color(0xFF525866),
+            topLeft = Offset(midX, consoleTop + keyH + 3.dp.toPx()),
+            size = Size(midW, keyH),
+            cornerRadius = CornerRadius(2.dp.toPx())
+        )
+
+        // Right: mini 6x5 speaker grille
+        val rightX = midX + midW + 4.dp.toPx()
+        val rightW = (w - pad - rightX).coerceAtLeast(10.dp.toPx())
+        val dotColor = if (isLight) Color(0xFF272B33) else Color(0xFF0A0B0E)
+        val stepX = rightW / 6f
+        val stepY = consoleH / 5f
+        for (r in 0 until 5) {
+            for (c in 0 until 6) {
+                drawCircle(
+                    color = dotColor.copy(alpha = 0.78f),
+                    radius = 1.dp.toPx(),
+                    center = Offset(rightX + (c + 0.5f) * stepX, consoleTop + (r + 0.5f) * stepY)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Fb02StyleMiniPreview(
+    baseArgb: Long,
+    accentArgb: Long,
+    clockCardArgb: Long
+) {
+    val isLight = isLightColor(baseArgb)
+    val accent = Color(accentArgb)
+    val base = Color(baseArgb)
+    val clock = Color(clockCardArgb)
+    val hairline = if (isLight) Color(0xFF14181A) else Color(0xFFF5F7FA)
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(base)
+    ) {
+        val w = size.width
+        val h = size.height
+        val pad = 5.dp.toPx()
+        val clkH = h * 0.36f
+        drawRoundRect(
+            color = clock,
+            topLeft = Offset(pad, pad),
+            size = Size(w - pad * 2f, clkH),
+            cornerRadius = CornerRadius(4.dp.toPx())
+        )
+        drawRoundRect(
+            color = accent,
+            topLeft = Offset(pad, pad),
+            size = Size(w - pad * 2f, clkH),
+            cornerRadius = CornerRadius(4.dp.toPx()),
+            style = Stroke(width = 0.9.dp.toPx())
+        )
+
+        val splitTop = pad + clkH + 2.dp.toPx()
+        val splitBottom = h - 7.dp.toPx()
+        drawLine(
+            color = hairline.copy(alpha = 0.28f),
+            start = Offset(w * 0.5f, splitTop),
+            end = Offset(w * 0.5f, splitBottom),
+            strokeWidth = 0.8.dp.toPx()
+        )
+        drawLine(
+            color = hairline.copy(alpha = 0.42f),
+            start = Offset(0f, splitBottom),
+            end = Offset(w, splitBottom),
+            strokeWidth = 1.dp.toPx()
+        )
+
+        // Black FB-02 badge in upper-right quadrant with 3 stepped bars
+        val badgeW = 30.dp.toPx()
+        val badgeH = 14.dp.toPx()
+        val bx = w - pad - badgeW
+        val by = splitTop + 6.dp.toPx()
+        drawRoundRect(
+            color = Color(0xFF0A0B0E),
+            topLeft = Offset(bx, by),
+            size = Size(badgeW, badgeH),
+            cornerRadius = CornerRadius(3.dp.toPx())
+        )
+        val barColors = listOf(Color(0xFFF8FAFC), Color(0xFF9CA3AF), Color(0xFF64748B).copy(alpha = 0.6f))
+        barColors.forEachIndexed { idx, col ->
+            drawLine(
+                color = col,
+                start = Offset(bx + 5.dp.toPx() + idx * 4.dp.toPx(), by + 3.dp.toPx()),
+                end = Offset(bx + 5.dp.toPx() + idx * 4.dp.toPx(), by + badgeH - 3.dp.toPx()),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+private fun MinimalSolidMiniPreview(
+    baseArgb: Long,
+    accentArgb: Long,
+    clockCardArgb: Long
+) {
+    val accent = Color(accentArgb)
+    val base = Color(baseArgb)
+    val clock = Color(clockCardArgb)
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(base)
+    ) {
+        val w = size.width
+        val h = size.height
+        val pad = 5.dp.toPx()
+        val clkH = h * 0.46f
+        drawRoundRect(
+            color = clock,
+            topLeft = Offset(pad, pad),
+            size = Size(w - pad * 2f, clkH),
+            cornerRadius = CornerRadius(4.dp.toPx())
+        )
+        drawRoundRect(
+            color = accent,
+            topLeft = Offset(pad, pad),
+            size = Size(w - pad * 2f, clkH),
+            cornerRadius = CornerRadius(4.dp.toPx()),
+            style = Stroke(width = 0.9.dp.toPx())
+        )
+    }
+}
+
+@Composable
+private fun CustomPhotoMiniPreview(
+    baseImageUri: String?,
+    baseArgb: Long,
+    accentArgb: Long,
+    clockCardArgb: Long
+) {
+    val accent = Color(accentArgb)
+    val clock = Color(clockCardArgb)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(baseArgb))
+    ) {
+        if (!baseImageUri.isNullOrBlank()) {
+            AsyncImage(
+                model = Uri.parse(baseImageUri),
+                contentDescription = "Ảnh nền tùy chọn",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.Image,
+                contentDescription = null,
+                tint = Color(contrastingInkColor(baseArgb)).copy(alpha = 0.45f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .size(20.dp)
+            )
+        }
+
+        // Tiny clock card overlay matching stacked deck
+        Box(
+            modifier = Modifier
+                .padding(5.dp)
+                .fillMaxWidth()
+                .height(26.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(clock)
+                .border(0.9.dp, accent, RoundedCornerShape(4.dp))
+        )
+    }
+}
+
 private fun layerDescription(layer: StackedDeckLayer): String = when (layer) {
-    StackedDeckLayer.BASE -> "Lớp nền phía sau các thẻ xếp lớp"
+    StackedDeckLayer.BASE -> "Lớp nền phía sau các thẻ xếp lớp (áp dụng cho OP-1, FB-02, Trơn)"
     StackedDeckLayer.CLOCK_CARD -> "Mặt thẻ đồng hồ cỡ lớn phía trên"
-    StackedDeckLayer.CLOCK_ACCENT -> "Viền thẻ đồng hồ, 3 chấm •••, ngày hôm nay & nút Camera"
-    StackedDeckLayer.CLOCK_TEXT -> "Màu chữ số đồng hồ và dòng ngày tháng"
+    StackedDeckLayer.CLOCK_ACCENT -> "Viền thẻ đồng hồ, nút PLAY OP-1, đèn LED & ngày hôm nay"
+    StackedDeckLayer.CLOCK_TEXT -> "Màu chữ số đồng hồ mảnh và dòng ngày dương lịch"
     StackedDeckLayer.CALENDAR_CARD -> "Màu nền thẻ Lịch tháng (chữ tự chỉnh tương phản)"
-    StackedDeckLayer.UTILITY_CARD -> "Màu nền thẻ Câu nói động lực, Thời tiết & Camera"
+    StackedDeckLayer.UTILITY_CARD -> "Màu nền thẻ Câu nói, Thời tiết & Pin"
 }
