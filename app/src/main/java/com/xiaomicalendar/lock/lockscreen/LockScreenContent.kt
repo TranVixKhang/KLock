@@ -273,30 +273,31 @@ private fun LockScreenBody(
         }
     }
 
-    // Wake slide-down entrance animation (skips animation when wakeAnimationEnabled is OFF or pre-staged with token 0)
-    val shouldAnimateInitial = settings.wakeAnimationEnabled && wakeToken != 0L
+    // Wake slide-down entrance animation (skips animation in Stacked Deck, when wakeAnimationEnabled is OFF, or pre-staged with token 0)
+    val shouldAnimateInitial = settings.lockScreenTheme != LockScreenTheme.STACKED_DECK &&
+        settings.wakeAnimationEnabled && wakeToken != 0L
     val topSlideProgress = remember { Animatable(if (shouldAnimateInitial) 0f else 1f) }
     val calRiseProgress = remember { Animatable(if (shouldAnimateInitial) 0f else 1f) }
-    LaunchedEffect(wakeToken, settings.wakeAnimationEnabled) {
-        if (!settings.wakeAnimationEnabled || wakeToken == 0L) {
+    LaunchedEffect(wakeToken, settings.wakeAnimationEnabled, settings.lockScreenTheme) {
+        if (settings.lockScreenTheme == LockScreenTheme.STACKED_DECK || !settings.wakeAnimationEnabled || wakeToken == 0L) {
             topSlideProgress.snapTo(1f)
             calRiseProgress.snapTo(1f)
-        } else {
-            topSlideProgress.snapTo(0f)
-            calRiseProgress.snapTo(0f)
-            launch {
-                topSlideProgress.animateTo(
-                    1f,
-                    tween(settings.wakeAnimDurationMs, easing = CubicBezierEasing(0.16f, 0.92f, 0.26f, 1f))
-                )
-            }
-            launch {
-                delay(110)
-                calRiseProgress.animateTo(
-                    1f,
-                    tween((settings.wakeAnimDurationMs * 0.8f).roundToInt(), easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
-                )
-            }
+            return@LaunchedEffect
+        }
+        topSlideProgress.snapTo(0f)
+        calRiseProgress.snapTo(0f)
+        launch {
+            topSlideProgress.animateTo(
+                1f,
+                tween(settings.wakeAnimDurationMs, easing = CubicBezierEasing(0.16f, 0.92f, 0.26f, 1f))
+            )
+        }
+        launch {
+            delay(110)
+            calRiseProgress.animateTo(
+                1f,
+                tween((settings.wakeAnimDurationMs * 0.8f).roundToInt(), easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+            )
         }
     }
 
@@ -399,6 +400,7 @@ private fun LockScreenBody(
             StackedDeckLockTheme(
                 settings = settings,
                 wakeToken = wakeToken,
+                refreshToken = refreshToken,
                 today = today,
                 currentMonth = currentMonth,
                 nowTime = nowTime,

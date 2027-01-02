@@ -98,6 +98,7 @@ private val StackedDeckEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 internal fun StackedDeckLockTheme(
     settings: AppSettings,
     wakeToken: Long,
+    refreshToken: Long,
     today: LocalDate,
     currentMonth: YearMonth,
     nowTime: LocalTime,
@@ -118,7 +119,7 @@ internal fun StackedDeckLockTheme(
     var isExpanded by remember { mutableStateOf(false) }
     var quoteState by remember { mutableStateOf(MotivationalQuotes.randomQuote()) }
 
-    LaunchedEffect(wakeToken) {
+    LaunchedEffect(wakeToken, refreshToken) {
         isExpanded = false
         quoteState = MotivationalQuotes.randomQuote(excludeIndex = quoteState.first)
     }
@@ -671,7 +672,7 @@ private fun StretchedCondensedClock(
                 )
             )
         }
-        val refLayout = remember(clockText, refStyle) {
+        val refLayout = remember(textMeasurer, clockText, refStyle) {
             textMeasurer.measure(
                 text = clockText,
                 style = refStyle,
@@ -1061,6 +1062,7 @@ private fun StackedUtilityCard(
             label = "stackedDeckQuote",
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f, fill = false)
                 .clip(RoundedCornerShape(10.dp))
                 .clickable { onRotateQuote() }
         ) { currentQuote ->
