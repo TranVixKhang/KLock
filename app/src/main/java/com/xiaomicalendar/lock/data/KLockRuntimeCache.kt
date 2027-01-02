@@ -67,7 +67,7 @@ object KLockRuntimeCache {
                 } ?: return@withContext null
 
                 val img = bmp.asImageBitmap()
-                if (wallpaperBitmapMap.size > 4) wallpaperBitmapMap.clear()
+                if (wallpaperBitmapMap.size > 6) wallpaperBitmapMap.clear()
                 wallpaperBitmapMap[uriString] = img
                 img
             } catch (_: Exception) {
@@ -84,6 +84,12 @@ object KLockRuntimeCache {
                 getOrDecodeWallpaper(context, uri)
                 getOrComputeBleed(context, uri)
             }
+        }
+        settings.stackedDeckBaseImageUri?.takeIf { it.isNotBlank() }?.let { uri ->
+            getOrDecodeWallpaper(context, uri)
+        }
+        settings.stackedDeckClockImageUri?.takeIf { it.isNotBlank() }?.let { uri ->
+            getOrDecodeWallpaper(context, uri)
         }
     }
 

@@ -26,6 +26,12 @@ val NunitoRoundedFamily = FontFamily(
     Font(R.font.nunito_black, FontWeight.Black)
 )
 
+val ClockCondensedFamily = FontFamily(
+    Font(R.font.big_shoulders_display_bold, FontWeight.Bold),
+    Font(R.font.big_shoulders_display_bold, FontWeight.ExtraBold),
+    Font(R.font.big_shoulders_display_bold, FontWeight.Black)
+)
+
 object CoolPalette {
     val Canvas = Color(0xFFE8EEF4)
     val SurfaceSoft = Color(0xFFF3F7FB)
