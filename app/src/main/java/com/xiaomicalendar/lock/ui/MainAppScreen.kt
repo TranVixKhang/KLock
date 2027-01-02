@@ -48,6 +48,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Checkbox
@@ -80,6 +82,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,13 +113,16 @@ import coil.compose.AsyncImage
 import com.xiaomicalendar.lock.calendar.CalendarEventItem
 import com.xiaomicalendar.lock.calendar.CalendarRepository
 import com.xiaomicalendar.lock.calendar.DeviceCalendar
+import com.xiaomicalendar.lock.data.AppReleaseInfo
 import com.xiaomicalendar.lock.data.AppSettings
 import com.xiaomicalendar.lock.data.AppThemeMode
+import com.xiaomicalendar.lock.data.AppUpdater
 import com.xiaomicalendar.lock.data.DeviceInfoHelper
 import com.xiaomicalendar.lock.data.KLockRuntimeCache
 import com.xiaomicalendar.lock.data.LockScreenTheme
 import com.xiaomicalendar.lock.data.SettingsRepository
 import com.xiaomicalendar.lock.data.StackedDeckBackgroundStyle
+import com.xiaomicalendar.lock.data.UpdateCheckResult
 import com.xiaomicalendar.lock.iuh.IuhPortalActivity
 import com.xiaomicalendar.lock.lockscreen.LockScreenService
 import com.xiaomicalendar.lock.lockscreen.XiaomiHyperOsHelper
@@ -138,6 +144,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -181,6 +188,70 @@ fun MainAppScreen(
     var showEventDialog by remember { mutableStateOf(false) }
     var editingEvent by remember { mutableStateOf<CalendarEventItem?>(null) }
 
+    // GitHub Releases Auto-Updater state
+    val currentVersionName = remember { AppUpdater.getCurrentVersionName(context) }
+    val latestSettings by rememberUpdatedState(settings)
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf("Tự động kiểm tra bản mới mỗi 6 giờ từ GitHub Releases") }
+    var availableUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableIntStateOf(0) }
+    var downloadError by remember { mutableStateOf<String?>(null) }
+    var pendingInstallApk by remember { mutableStateOf<File?>(null) }
+
+    fun triggerManualUpdateCheck() {
+        if (isCheckingUpdate) return
+        scope.launch {
+            isCheckingUpdate = true
+            updateStatusText = "Đang kiểm tra phiên bản mới..."
+            when (val res = AppUpdater.checkLatestRelease(currentVersionName)) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    availableUpdate = res.release
+                    downloadError = null
+                    downloadProgress = 0
+                    showUpdateDialog = true
+                    updateStatusText = "Đã có phiên bản mới: v${res.release.versionName}"
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    updateStatusText = "Bạn đang dùng phiên bản mới nhất (v$currentVersionName) ✓"
+                    Toast.makeText(context, "Đang dùng bản mới nhất ✓", Toast.LENGTH_SHORT).show()
+                }
+                is UpdateCheckResult.Error -> {
+                    updateStatusText = res.message
+                    Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                }
+            }
+            settingsRepository.setLastUpdateCheckEpochMs(System.currentTimeMillis())
+            isCheckingUpdate = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(1500L)
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - latestSettings.lastUpdateCheckEpochMs < AppUpdater.AUTO_CHECK_INTERVAL_MS) {
+            return@LaunchedEffect
+        }
+        when (val res = AppUpdater.checkLatestRelease(currentVersionName)) {
+            is UpdateCheckResult.UpdateAvailable -> {
+                settingsRepository.setLastUpdateCheckEpochMs(nowMs)
+                if (res.release.versionName != latestSettings.skippedUpdateVersion) {
+                    availableUpdate = res.release
+                    downloadError = null
+                    downloadProgress = 0
+                    showUpdateDialog = true
+                    updateStatusText = "Đã có phiên bản mới: v${res.release.versionName}"
+                }
+            }
+            is UpdateCheckResult.UpToDate -> {
+                settingsRepository.setLastUpdateCheckEpochMs(nowMs)
+                updateStatusText = "Bạn đang dùng phiên bản mới nhất (v$currentVersionName) ✓"
+            }
+            is UpdateCheckResult.Error -> Unit
+        }
+    }
+
     var hasCalendarPerm by remember { mutableStateOf(calendarRepo.hasCalendarPermission()) }
     var hasWriteCalendarPerm by remember { mutableStateOf(calendarRepo.hasWriteCalendarPermission()) }
     var hasOverlayPerm by remember { mutableStateOf(XiaomiHyperOsHelper.isOverlayPermissionGranted(context)) }
@@ -204,6 +275,13 @@ fun MainAppScreen(
                     context,
                     Manifest.permission.ACCESS_COARSE_LOCATION
                 ) == PackageManager.PERMISSION_GRANTED
+                val pending = pendingInstallApk
+                if (pending != null && pending.exists() &&
+                    (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls())
+                ) {
+                    pendingInstallApk = null
+                    AppUpdater.installApk(context, pending)
+                }
                 localRefreshKey++
             }
         }
@@ -1526,6 +1604,130 @@ fun MainAppScreen(
                     // ==================== TAB 4: SYSTEM ====================
                     AuroraTab.SYSTEM -> {
                         item {
+                            // GitHub Releases Auto-Updater Card
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(KnRadius.CardOuter))
+                                    .background(tokens.cardStrongBg)
+                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(tokens.accentSoft),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SystemUpdate,
+                                                contentDescription = null,
+                                                tint = tokens.accent,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "Cập nhật phiên bản",
+                                                color = tokens.ink,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = NunitoRoundedFamily
+                                            )
+                                            Text(
+                                                text = "Phiên bản hiện tại: v$currentVersionName",
+                                                color = tokens.muted,
+                                                fontSize = 11.sp,
+                                                fontFamily = NunitoRoundedFamily,
+                                                style = tnumStyle
+                                            )
+                                        }
+                                    }
+                                    if (availableUpdate != null) {
+                                        Text(
+                                            text = "v${availableUpdate!!.versionName}",
+                                            color = tokens.accentFg,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = NunitoRoundedFamily,
+                                            style = tnumStyle,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(tokens.accent)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = updateStatusText,
+                                    color = tokens.ink2,
+                                    fontSize = 11.sp,
+                                    fontFamily = NunitoRoundedFamily
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(40.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(tokens.btnBg)
+                                            .knTactileClickable(
+                                                pressScale = KnPressScale.BUTTON,
+                                                enabled = !isCheckingUpdate
+                                            ) {
+                                                triggerManualUpdateCheck()
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (isCheckingUpdate) "Đang kiểm tra..." else "Kiểm tra cập nhật",
+                                            color = tokens.btnFg,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = NunitoRoundedFamily
+                                        )
+                                    }
+                                    if (availableUpdate != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .height(40.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(tokens.accentSoft)
+                                                .knTactileClickable(pressScale = KnPressScale.BUTTON) {
+                                                    showUpdateDialog = true
+                                                }
+                                                .padding(horizontal = 14.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Xem bản mới",
+                                                color = tokens.accent,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = NunitoRoundedFamily
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1848,6 +2050,66 @@ fun MainAppScreen(
                         } else {
                             Toast.makeText(context, "Không thể xóa — lịch này chỉ cho xem hoặc chưa có quyền Ghi", Toast.LENGTH_SHORT).show()
                         }
+                    }
+                }
+            }
+        )
+    }
+
+    // ==================== GITHUB RELEASES AUTO-UPDATE DIALOG ====================
+    val updateRelease = availableUpdate
+    if (showUpdateDialog && updateRelease != null) {
+        UpdateAvailableDialog(
+            tokens = tokens,
+            currentVersion = currentVersionName,
+            release = updateRelease,
+            isDownloading = isDownloadingUpdate,
+            progressPercent = downloadProgress,
+            errorMessage = downloadError,
+            onDismiss = {
+                if (!isDownloadingUpdate) showUpdateDialog = false
+            },
+            onSkipVersion = {
+                if (!isDownloadingUpdate) {
+                    scope.launch { settingsRepository.setSkippedUpdateVersion(updateRelease.versionName) }
+                    showUpdateDialog = false
+                }
+            },
+            onStartUpdate = {
+                if (isDownloadingUpdate) return@UpdateAvailableDialog
+                if (updateRelease.apkDownloadUrl.isBlank()) {
+                    if (updateRelease.releaseHtmlUrl.isNotBlank()) {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(updateRelease.releaseHtmlUrl)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        )
+                    }
+                    showUpdateDialog = false
+                    return@UpdateAvailableDialog
+                }
+                scope.launch {
+                    isDownloadingUpdate = true
+                    downloadError = null
+                    downloadProgress = 0
+                    val apkFile = AppUpdater.downloadApk(context, updateRelease.apkDownloadUrl) { pct ->
+                        scope.launch(Dispatchers.Main) { downloadProgress = pct }
+                    }
+                    isDownloadingUpdate = false
+                    if (apkFile == null) {
+                        downloadError = "Tải bản cập nhật thất bại — kiểm tra mạng rồi thử lại."
+                        return@launch
+                    }
+                    val started = AppUpdater.installApk(context, apkFile)
+                    if (started) {
+                        showUpdateDialog = false
+                    } else {
+                        pendingInstallApk = apkFile
+                        Toast.makeText(
+                            context,
+                            "Hãy bật quyền cài đặt ứng dụng không xác định rồi quay lại KLock",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
@@ -2319,6 +2581,273 @@ private fun MoonOrb(lunarDay: Int, sizeDp: Int) {
     Canvas(modifier = Modifier.size(sizeDp.dp)) {
         drawCircle(color = Color(0xFF1B2B4A))
         drawCircle(color = Color(0xFFE8F1FF), radius = (size.minDimension / 2f) * (0.45f + 0.55f * illum.toFloat()))
+    }
+}
+
+@Composable
+private fun UpdateAvailableDialog(
+    tokens: AuroraTokens,
+    currentVersion: String,
+    release: AppReleaseInfo,
+    isDownloading: Boolean,
+    progressPercent: Int,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onSkipVersion: () -> Unit,
+    onStartUpdate: () -> Unit
+) {
+    val reduceMotion = rememberReducedMotion()
+    var entered by remember { mutableStateOf(reduceMotion) }
+    LaunchedEffect(Unit) { entered = true }
+    val enterScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.96f,
+        animationSpec = tween(if (reduceMotion) 0 else KnMotion.BaseMs, easing = KnMotion.EaseOut),
+        label = "updateDlgScale"
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(if (reduceMotion) 0 else KnMotion.BaseMs, easing = KnMotion.EaseOut),
+        label = "updateDlgAlpha"
+    )
+    val risePx = with(LocalDensity.current) { 4.dp.toPx() }
+    val enterY by animateFloatAsState(
+        targetValue = if (entered) 0f else risePx,
+        animationSpec = tween(if (reduceMotion) 0 else KnMotion.BaseMs, easing = KnMotion.EaseOut),
+        label = "updateDlgY"
+    )
+    val animatedFill by animateFloatAsState(
+        targetValue = (progressPercent / 100f).coerceIn(0f, 1f),
+        animationSpec = tween(if (reduceMotion) 0 else KnMotion.SlowMs, easing = KnMotion.EaseInOut),
+        label = "updateProgressFill"
+    )
+    val tnum = remember { TextStyle(fontFeatureSettings = "tnum") }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = !isDownloading,
+            dismissOnClickOutside = !isDownloading
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .graphicsLayer {
+                    scaleX = enterScale
+                    scaleY = enterScale
+                    alpha = enterAlpha
+                    translationY = enterY
+                }
+                .clip(RoundedCornerShape(KnRadius.CardOuter))
+                .background(tokens.cardStrongBg)
+                .border(1.dp, tokens.cardBorder, RoundedCornerShape(KnRadius.CardOuter))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(tokens.accentSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = tokens.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Có bản cập nhật mới",
+                            color = tokens.ink,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = NunitoRoundedFamily
+                        )
+                        Text(
+                            text = "v$currentVersion → v${release.versionName}",
+                            color = tokens.accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = NunitoRoundedFamily,
+                            style = tnum
+                        )
+                    }
+                }
+                if (!isDownloading) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(tokens.subTile)
+                            .knTactileClickable(pressScale = KnPressScale.CHIP, onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Đóng", tint = tokens.ink, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+
+            if (release.changelog.isNotBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 200.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tokens.subTile)
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Có gì mới",
+                        color = tokens.ink,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = NunitoRoundedFamily
+                    )
+                    Text(
+                        text = release.changelog,
+                        color = tokens.ink2,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        fontFamily = NunitoRoundedFamily
+                    )
+                }
+            }
+
+            if (isDownloading) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Đang tải APK...",
+                            color = tokens.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = NunitoRoundedFamily
+                        )
+                        Text(
+                            text = "$progressPercent%",
+                            color = tokens.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = NunitoRoundedFamily,
+                            style = tnum
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(CircleShape)
+                            .background(tokens.subTile)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(animatedFill)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(tokens.accent)
+                        )
+                    }
+                }
+            }
+
+            if (!errorMessage.isNullOrBlank()) {
+                Text(
+                    text = errorMessage,
+                    color = tokens.danger,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = NunitoRoundedFamily
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(KnRadius.Control))
+                    .background(if (isDownloading) tokens.subTile else tokens.btnBg)
+                    .knTactileClickable(
+                        pressScale = KnPressScale.BUTTON,
+                        enabled = !isDownloading,
+                        onClick = onStartUpdate
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = when {
+                        isDownloading -> "Đang tải bản cập nhật..."
+                        release.apkDownloadUrl.isBlank() -> "Mở trang GitHub Release"
+                        else -> "Cập nhật ngay"
+                    },
+                    color = if (isDownloading) tokens.muted else tokens.btnFg,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = NunitoRoundedFamily
+                )
+            }
+
+            if (!isDownloading) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(tokens.subTile)
+                            .knTactileClickable(pressScale = KnPressScale.CHIP, onClick = onSkipVersion),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Bỏ qua bản này",
+                            color = tokens.ink2,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = NunitoRoundedFamily
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(tokens.subTile)
+                            .knTactileClickable(pressScale = KnPressScale.CHIP, onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Để sau",
+                            color = tokens.ink,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = NunitoRoundedFamily
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
