@@ -105,6 +105,7 @@ import com.xiaomicalendar.lock.data.AppSettings
 import com.xiaomicalendar.lock.data.AppThemeMode
 import com.xiaomicalendar.lock.data.DeviceInfoHelper
 import com.xiaomicalendar.lock.data.KLockRuntimeCache
+import com.xiaomicalendar.lock.data.LockScreenTheme
 import com.xiaomicalendar.lock.data.SettingsRepository
 import com.xiaomicalendar.lock.iuh.IuhPortalActivity
 import com.xiaomicalendar.lock.lockscreen.LockScreenService
@@ -214,6 +215,36 @@ fun MainAppScreen(
             } catch (_: SecurityException) {
             }
             scope.launch { settingsRepository.setSlotWallpaperUri(pickingSlot, uri.toString()) }
+        }
+    }
+
+    val baseImagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
+            }
+            scope.launch { settingsRepository.setStackedDeckBaseImageUri(uri.toString()) }
+        }
+    }
+
+    val clockImagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
+            }
+            scope.launch { settingsRepository.setStackedDeckClockImageUri(uri.toString()) }
         }
     }
 
@@ -1173,81 +1204,123 @@ fun MainAppScreen(
                     // ==================== TAB 3: WALLPAPER, WAKE ANIMATION TOGGLE & FOD ====================
                     AuroraTab.WALLPAPER -> {
                         item {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .background(tokens.cardStrongBg)
-                                    .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Column {
-                                    Text("Bộ 3 ảnh nền vuốt trên màn chờ", color = tokens.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
-                                    Text("Vuốt ngang trên ảnh nền để đổi · Ghi nhớ đúng ảnh đang chọn", color = tokens.muted, fontSize = 11.sp, fontFamily = NunitoRoundedFamily)
+                            LockScreenThemeSelectorCard(
+                                selectedTheme = settings.lockScreenTheme,
+                                onSelectTheme = { theme ->
+                                    scope.launch { settingsRepository.setLockScreenTheme(theme) }
                                 }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    repeat(3) { idx ->
-                                        val isActive = idx == settings.activeSlotIndex
-                                        val slotUri = settings.slotUri(idx)
-                                        val preset = BuiltInWallpapers[idx % BuiltInWallpapers.size]
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .border(
-                                                    width = if (isActive) 2.dp else 1.dp,
-                                                    color = if (isActive) CoolPalette.Cobalt else tokens.cardBorder,
-                                                    shape = RoundedCornerShape(16.dp)
-                                                )
-                                                .background(tokens.subTile)
-                                        ) {
-                                            Box(
+                            )
+                        }
+
+                        if (settings.lockScreenTheme == LockScreenTheme.CLASSIC_GLASS) {
+                            item {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(24.dp))
+                                        .background(tokens.cardStrongBg)
+                                        .border(1.dp, tokens.cardBorder, RoundedCornerShape(24.dp))
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column {
+                                        Text("Bộ 3 ảnh nền vuốt trên màn chờ", color = tokens.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                        Text("Vuốt ngang trên ảnh nền để đổi · Ghi nhớ đúng ảnh đang chọn", color = tokens.muted, fontSize = 11.sp, fontFamily = NunitoRoundedFamily)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        repeat(3) { idx ->
+                                            val isActive = idx == settings.activeSlotIndex
+                                            val slotUri = settings.slotUri(idx)
+                                            val preset = BuiltInWallpapers[idx % BuiltInWallpapers.size]
+                                            Column(
                                                 modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(78.dp)
-                                                    .clickable { scope.launch { settingsRepository.setActiveSlotIndex(idx) } }
-                                            ) {
-                                                if (!slotUri.isNullOrBlank()) {
-                                                    AsyncImage(
-                                                        model = Uri.parse(slotUri),
-                                                        contentDescription = null,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.fillMaxSize()
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .border(
+                                                        width = if (isActive) 2.dp else 1.dp,
+                                                        color = if (isActive) CoolPalette.Cobalt else tokens.cardBorder,
+                                                        shape = RoundedCornerShape(16.dp)
                                                     )
-                                                } else {
-                                                    Box(modifier = Modifier.fillMaxSize().background(preset.brush()))
+                                                    .background(tokens.subTile)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(78.dp)
+                                                        .clickable { scope.launch { settingsRepository.setActiveSlotIndex(idx) } }
+                                                ) {
+                                                    if (!slotUri.isNullOrBlank()) {
+                                                        AsyncImage(
+                                                            model = Uri.parse(slotUri),
+                                                            contentDescription = null,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.fillMaxSize()
+                                                        )
+                                                    } else {
+                                                        Box(modifier = Modifier.fillMaxSize().background(preset.brush()))
+                                                    }
+                                                    Text(
+                                                        text = "#${idx + 1}",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White,
+                                                        modifier = Modifier
+                                                            .padding(5.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color.Black.copy(alpha = 0.45f))
+                                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
                                                 }
                                                 Text(
-                                                    text = "#${idx + 1}",
-                                                    fontSize = 9.sp,
+                                                    text = "Chọn ảnh",
+                                                    fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
+                                                    color = tokens.ink,
+                                                    textAlign = TextAlign.Center,
+                                                    fontFamily = NunitoRoundedFamily,
                                                     modifier = Modifier
-                                                        .padding(5.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color.Black.copy(alpha = 0.45f))
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        .fillMaxWidth()
+                                                        .clickable {
+                                                            pickingSlot = idx
+                                                            photoPicker.launch(arrayOf("image/*"))
+                                                        }
+                                                        .padding(vertical = 6.dp)
                                                 )
                                             }
-                                            Text(
-                                                text = "Chọn ảnh",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = tokens.ink,
-                                                textAlign = TextAlign.Center,
-                                                fontFamily = NunitoRoundedFamily,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clickable {
-                                                        pickingSlot = idx
-                                                        photoPicker.launch(arrayOf("image/*"))
-                                                    }
-                                                    .padding(vertical = 6.dp)
-                                            )
                                         }
                                     }
                                 }
+                            }
+                        } else {
+                            item {
+                                StackedDeckCustomizerSection(
+                                    settings = settings,
+                                    onApplyPreset = { preset ->
+                                        scope.launch { settingsRepository.applyStackedDeckPreset(preset) }
+                                    },
+                                    onSetLayerColor = { layer, argb ->
+                                        scope.launch { settingsRepository.setStackedDeckLayerColor(layer, argb) }
+                                    },
+                                    onPickBaseImage = {
+                                        baseImagePicker.launch(arrayOf("image/*"))
+                                    },
+                                    onClearBaseImage = {
+                                        scope.launch { settingsRepository.setStackedDeckBaseImageUri(null) }
+                                    },
+                                    onPickClockImage = {
+                                        clockImagePicker.launch(arrayOf("image/*"))
+                                    },
+                                    onClearClockImage = {
+                                        scope.launch { settingsRepository.setStackedDeckClockImageUri(null) }
+                                    },
+                                    onPreviewLockScreen = {
+                                        LockScreenService.launchLockScreen(
+                                            context = context,
+                                            triggerWakeAnim = true,
+                                            isPreview = true
+                                        )
+                                    }
+                                )
                             }
                         }
 
@@ -1298,18 +1371,20 @@ fun MainAppScreen(
                                     valueRange = 80f..180f,
                                     colors = SliderDefaults.colors(thumbColor = CoolPalette.Cobalt, activeTrackColor = CoolPalette.Cobalt)
                                 )
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Tỷ lệ khung ảnh phía trên", color = tokens.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = NunitoRoundedFamily)
-                                    Text("${(settings.topSplitRatio * 100).roundToInt()}%", color = CoolPalette.Cobalt, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                if (settings.lockScreenTheme == LockScreenTheme.CLASSIC_GLASS) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Tỷ lệ khung ảnh phía trên", color = tokens.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = NunitoRoundedFamily)
+                                        Text("${(settings.topSplitRatio * 100).roundToInt()}%", color = CoolPalette.Cobalt, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = NunitoRoundedFamily)
+                                    }
+                                    Slider(
+                                        value = settings.topSplitRatio,
+                                        onValueChange = { ratio ->
+                                            scope.launch { settingsRepository.setTopSplitRatio(ratio) }
+                                        },
+                                        valueRange = 0.30f..0.44f,
+                                        colors = SliderDefaults.colors(thumbColor = CoolPalette.Cobalt, activeTrackColor = CoolPalette.Cobalt)
+                                    )
                                 }
-                                Slider(
-                                    value = settings.topSplitRatio,
-                                    onValueChange = { ratio ->
-                                        scope.launch { settingsRepository.setTopSplitRatio(ratio) }
-                                    },
-                                    valueRange = 0.30f..0.44f,
-                                    colors = SliderDefaults.colors(thumbColor = CoolPalette.Cobalt, activeTrackColor = CoolPalette.Cobalt)
-                                )
                             }
                         }
                     }
