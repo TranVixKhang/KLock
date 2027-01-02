@@ -112,6 +112,7 @@ import com.xiaomicalendar.lock.data.AppSettings
 import com.xiaomicalendar.lock.data.BatterySnapshot
 import com.xiaomicalendar.lock.data.DeviceInfoHelper
 import com.xiaomicalendar.lock.data.KLockRuntimeCache
+import com.xiaomicalendar.lock.data.LockScreenTheme
 import com.xiaomicalendar.lock.data.SettingsRepository
 import com.xiaomicalendar.lock.data.SunTimesInfo
 import com.xiaomicalendar.lock.data.WallpaperBleedData
@@ -262,7 +263,8 @@ private fun LockScreenBody(
                 ?: WallpaperBleedData(preset.bleedDeep, preset.bleedPrimary, preset.bleedHighlight, null)
         )
     }
-    LaunchedEffect(activeSlot, activeUri) {
+    LaunchedEffect(settings.lockScreenTheme, activeSlot, activeUri) {
+        if (settings.lockScreenTheme == LockScreenTheme.STACKED_DECK) return@LaunchedEffect
         val fallback = WallpaperBleedData(preset.bleedDeep, preset.bleedPrimary, preset.bleedHighlight, null)
         bleedData = if (activeUri.isNullOrBlank()) {
             fallback
@@ -392,585 +394,613 @@ private fun LockScreenBody(
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val todayEvents = eventsMap[today].orEmpty()
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(bleedData.deep, bleedData.primary, bleedData.highlight)
-                )
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (settings.lockScreenTheme == LockScreenTheme.STACKED_DECK) {
+            StackedDeckLockTheme(
+                settings = settings,
+                wakeToken = wakeToken,
+                today = today,
+                currentMonth = currentMonth,
+                nowTime = nowTime,
+                weather = weather,
+                eventsMap = eventsMap,
+                isSyncingCalendar = isSyncingCalendar,
+                syncStatusBadge = syncStatusBadge,
+                spinAngle = spinAngle,
+                onSyncCalendar = { triggerManualCloudSync() },
+                onSelectDay = {
+                    activeWidgetSheet = null
+                    selectedDay = it
+                },
+                onOpenWeather = {
+                    selectedDay = null
+                    activeWidgetSheet = LockWidgetSheet.WEATHER
+                },
+                onFingerprintHandoff = onFingerprintHandoff,
+                onDismissForAction = onDismissForAction
             )
-    ) {
-        // Ultra-lightweight pre-blurred RAM bitmap for soft wallpaper color bleed (0ms GPU blur cost!)
-        bleedData.preBlurredBg?.let { preBlurred ->
-            Image(
-                bitmap = preBlurred,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Medium,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(0.50f)
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.16f),
-                            Color.Transparent,
-                            Color.White.copy(alpha = 0.14f)
-                        )
-                    )
-                )
-        )
-
-        // Main vertical layout — starts strictly BELOW system status bar (zero overlap!)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = statusBarPadding + 6.dp)
-        ) {
-            // TOP SWIPEABLE WALLPAPER CARD (Zero extra labels!)
+        } else {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(settings.topSplitRatio.coerceIn(0.30f, 0.44f))
-                    .padding(horizontal = 10.dp)
-                    .graphicsLayer {
-                        val p = topSlideProgress.value
-                        translationY = -280f * (1f - p)
-                        alpha = 0.35f + 0.65f * p
-                    }
-                    .clip(RoundedCornerShape(28.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.42f), RoundedCornerShape(28.dp))
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(bleedData.deep, bleedData.primary, bleedData.highlight)
+                        )
+                    )
             ) {
-                HorizontalPager(
-                    state = pagerState,
-                    beyondViewportPageCount = 1,
-                    modifier = Modifier.fillMaxSize()
-                ) { page ->
-                    val slot = pageToSlot(page)
-                    val slotUri = settings.slotUri(slot)
-                    val pPreset = BuiltInWallpapers[slot % BuiltInWallpapers.size]
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        if (!slotUri.isNullOrBlank()) {
-                            var cachedBitmap by remember(slotUri) {
-                                mutableStateOf(KLockRuntimeCache.getCachedWallpaper(slotUri))
-                            }
-                            LaunchedEffect(slotUri) {
-                                if (cachedBitmap == null) {
-                                    cachedBitmap = KLockRuntimeCache.getOrDecodeWallpaper(context, slotUri)
-                                }
-                            }
-                            val bmp = cachedBitmap
-                            if (bmp != null) {
-                                Image(
-                                    bitmap = bmp,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                AsyncImage(
-                                    model = Uri.parse(slotUri),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        } else {
-                            Box(modifier = Modifier.fillMaxSize().background(pPreset.brush()))
-                        }
-                    }
+                // Ultra-lightweight pre-blurred RAM bitmap for soft wallpaper color bleed (0ms GPU blur cost!)
+                bleedData.preBlurredBg?.let { preBlurred ->
+                    Image(
+                        bitmap = preBlurred,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.Medium,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(0.50f)
+                    )
                 }
-
-                // Soft readability scrim
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.Black.copy(alpha = 0.18f),
+                                    Color.Black.copy(alpha = 0.16f),
                                     Color.Transparent,
-                                    Color.Black.copy(alpha = 0.48f)
+                                    Color.White.copy(alpha = 0.14f)
                                 )
                             )
                         )
                 )
 
-                // Date + Plump Clock + 3 LIVE Interactive Widgets
+                // Main vertical layout — starts strictly BELOW system status bar (zero overlap!)
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                        .padding(top = statusBarPadding + 6.dp)
                 ) {
-                    val weekday = VietnameseLunarCalendar.vietnameseWeekday(today.dayOfWeek.value)
-                    Text(
-                        text = "$weekday, ${today.dayOfMonth} Th${today.monthValue}",
-                        color = Color.White.copy(alpha = 0.94f),
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = NunitoRoundedFamily,
+                    // TOP SWIPEABLE WALLPAPER CARD (Zero extra labels!)
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable {
-                                activeWidgetSheet = null
-                                selectedDay = today
-                            }
-                            .padding(horizontal = 10.dp, vertical = 2.dp)
-                    )
-
-                    val clockText = "${nowTime.hour}:${String.format("%02d", nowTime.minute)}"
-                    Text(
-                        text = clockText,
-                        color = Color.White,
-                        fontSize = if (settings.topSplitRatio <= 0.33f) 56.sp else 64.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = NunitoRoundedFamily,
-                        letterSpacing = (-1.5).sp,
-                        lineHeight = 64.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable {
-                                selectedDay = null
-                                activeWidgetSheet = LockWidgetSheet.CLOCK
-                            }
+                            .fillMaxWidth()
+                            .weight(settings.topSplitRatio.coerceIn(0.30f, 0.44f))
                             .padding(horizontal = 10.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    // 3 FUNCTIONAL MINI WIDGETS
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .graphicsLayer {
+                                val p = topSlideProgress.value
+                                translationY = -280f * (1f - p)
+                                alpha = 0.35f + 0.65f * p
+                            }
+                            .clip(RoundedCornerShape(28.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.42f), RoundedCornerShape(28.dp))
                     ) {
-                        // 1. Live Weather button
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .border(0.8.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
-                                .clickable {
-                                    selectedDay = null
-                                    activeWidgetSheet = LockWidgetSheet.WEATHER
-                                }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = weatherVector(weather.code, weather.isDay),
-                                contentDescription = "Thời tiết",
-                                tint = if (weather.code <= 2 && weather.isDay) Color(0xFFFDE68A) else Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = "${weather.tempC}° ${weather.label}",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = NunitoRoundedFamily,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = "C:${weather.highC}° T:${weather.lowC}°",
-                                    color = Color.White.copy(alpha = 0.80f),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFamily = NunitoRoundedFamily
-                                )
-                            }
-                        }
-
-                        // 2. Live Battery Ring button
-                        val ringColor = when {
-                            battery.isCharging -> Color(0xFF6EE7B7)
-                            battery.level <= 20 -> Color(0xFFFB7185)
-                            else -> Color.White
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.24f))
-                                .border(1.dp, Color.White.copy(alpha = 0.48f), CircleShape)
-                                .clickable {
-                                    selectedDay = null
-                                    activeWidgetSheet = LockWidgetSheet.BATTERY
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Canvas(modifier = Modifier.fillMaxSize().padding(3.dp)) {
-                                drawArc(
-                                    color = Color.White.copy(alpha = 0.22f),
-                                    startAngle = -90f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                                )
-                                drawArc(
-                                    color = ringColor,
-                                    startAngle = -90f,
-                                    sweepAngle = 360f * (battery.level / 100f),
-                                    useCenter = false,
-                                    style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (battery.isCharging) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Bolt,
+                        HorizontalPager(
+                            state = pagerState,
+                            beyondViewportPageCount = 1,
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            val slot = pageToSlot(page)
+                            val slotUri = settings.slotUri(slot)
+                            val pPreset = BuiltInWallpapers[slot % BuiltInWallpapers.size]
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                if (!slotUri.isNullOrBlank()) {
+                                    var cachedBitmap by remember(slotUri) {
+                                        mutableStateOf(KLockRuntimeCache.getCachedWallpaper(slotUri))
+                                    }
+                                    LaunchedEffect(slotUri) {
+                                        if (cachedBitmap == null) {
+                                            cachedBitmap = KLockRuntimeCache.getOrDecodeWallpaper(context, slotUri)
+                                        }
+                                    }
+                                    val bmp = cachedBitmap
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp,
                                             contentDescription = null,
-                                            tint = Color(0xFF6EE7B7),
-                                            modifier = Modifier.size(10.dp)
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        AsyncImage(
+                                            model = Uri.parse(slotUri),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
                                         )
                                     }
-                                    Text(
-                                        text = "${battery.level}",
-                                        color = Color.White,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontFamily = NunitoRoundedFamily,
-                                        lineHeight = 12.sp
+                                } else {
+                                    Box(modifier = Modifier.fillMaxSize().background(pPreset.brush()))
+                                }
+                            }
+                        }
+
+                        // Soft readability scrim
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Black.copy(alpha = 0.18f),
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = 0.48f)
+                                        )
                                     )
-                                }
-                                Text(
-                                    text = if (battery.isCharging) "SẠC" else "PIN",
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    fontSize = 6.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = NunitoRoundedFamily,
-                                    lineHeight = 7.sp
                                 )
-                            }
-                        }
+                        )
 
-                        // 3. Live Sunset / Sunrise button
-                        val nowMin = nowTime.hour * 60 + nowTime.minute
-                        val isBeforeSunset = nowMin in weather.sunTimes.sunriseMin until weather.sunTimes.sunsetMin
-                        val sunText = if (isBeforeSunset) weather.sunTimes.sunsetStr else weather.sunTimes.sunriseStr
-                        val sunLabel = if (isBeforeSunset) "LẶN" else "MỌC"
-                        Box(
+                        // Date + Plump Clock + 3 LIVE Interactive Widgets
+                        Column(
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.24f))
-                                .border(1.dp, Color.White.copy(alpha = 0.48f), CircleShape)
-                                .clickable {
-                                    selectedDay = null
-                                    activeWidgetSheet = LockWidgetSheet.SUN
-                                },
-                            contentAlignment = Alignment.Center
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = Icons.Rounded.WbTwilight,
-                                    contentDescription = sunLabel,
-                                    tint = Color(0xFFFDE68A),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = sunText,
-                                    color = Color.White,
-                                    fontSize = 9.8.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontFamily = NunitoRoundedFamily,
-                                    lineHeight = 11.sp
-                                )
-                                Text(
-                                    text = sunLabel,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    fontSize = 6.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = NunitoRoundedFamily,
-                                    lineHeight = 7.sp
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 3 Interactive Swipe Dots
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(3) { idx ->
-                        val active = idx == activeSlot
-                        Box(
-                            modifier = Modifier
-                                .height(5.dp)
-                                .width(if (active) 20.dp else 5.dp)
-                                .clip(CircleShape)
-                                .background(if (active) Color.White else Color.White.copy(alpha = 0.42f))
-                                .clickable {
-                                    val delta = ((idx - activeSlot + 4) % 3) - 1
-                                    if (delta != 0) {
-                                        scope.launch {
-                                            pagerState.animateScrollToPage(pagerState.currentPage + delta)
-                                        }
-                                    }
-                                }
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // PINTEREST STACKED MILKY-FROSTED GLASS CALENDAR CARD (NON-OVERLAPPING LIP!)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight((1f - settings.topSplitRatio.coerceIn(0.30f, 0.44f)).coerceAtLeast(0.45f))
-                    .padding(horizontal = 10.dp)
-                    .graphicsLayer {
-                        val p = calRiseProgress.value
-                        translationY = 42f * (1f - p)
-                        alpha = p
-                    }
-            ) {
-                // Clean difference-clipped Pinterest lip — ZERO seam bleeding behind translucent card!
-                StackedGlassLip(
-                    mainCardCornerRadius = 27.dp,
-                    lipOffset = 7.dp,
-                    horizontalInset = 18.dp,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                // Main milky glass calendar card
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 7.dp)
-                        .clip(RoundedCornerShape(27.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.76f),
-                                    Color(0xFFF3F8F6).copy(alpha = 0.62f),
-                                    Color(0xFFEBF2EF).copy(alpha = 0.52f)
-                                )
-                            )
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.68f), RoundedCornerShape(27.dp))
-                        .padding(horizontal = 10.dp, vertical = 10.dp)
-                ) {
-                    // Header pill row
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Tháng ${currentMonth.monthValue}, ${currentMonth.year}",
-                            color = CoolPalette.InkPrimary,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = NunitoRoundedFamily,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.85f))
-                                .border(1.dp, Color.White, CircleShape)
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
+                            val weekday = VietnameseLunarCalendar.vietnameseWeekday(today.dayOfWeek.value)
+                            Text(
+                                text = "$weekday, ${today.dayOfMonth} Th${today.monthValue}",
+                                color = Color.White.copy(alpha = 0.94f),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = NunitoRoundedFamily,
                                 modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.78f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.94f), CircleShape)
-                                    .clickable { triggerManualCloudSync() },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Cập nhật Google Calendar ngay",
-                                    tint = if (isSyncingCalendar) CoolPalette.Cobalt else Color(0xFF2B3834),
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .graphicsLayer {
-                                            rotationZ = if (isSyncingCalendar) spinAngle else 0f
-                                        }
-                                )
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.72f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.90f), CircleShape)
+                                    .clip(RoundedCornerShape(50))
                                     .clickable {
                                         activeWidgetSheet = null
                                         selectedDay = today
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    .padding(horizontal = 10.dp, vertical = 2.dp)
+                            )
+
+                            val clockText = "${nowTime.hour}:${String.format("%02d", nowTime.minute)}"
+                            Text(
+                                text = clockText,
+                                color = Color.White,
+                                fontSize = if (settings.topSplitRatio <= 0.33f) 56.sp else 64.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = NunitoRoundedFamily,
+                                letterSpacing = (-1.5).sp,
+                                lineHeight = 64.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        selectedDay = null
+                                        activeWidgetSheet = LockWidgetSheet.CLOCK
+                                    }
+                                    .padding(horizontal = 10.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // 3 FUNCTIONAL MINI WIDGETS
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                // 1. Live Weather button
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            selectedDay = null
+                                            activeWidgetSheet = LockWidgetSheet.WEATHER
+                                        }
+                                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = weatherVector(weather.code, weather.isDay),
+                                        contentDescription = "Thời tiết",
+                                        tint = if (weather.code <= 2 && weather.isDay) Color(0xFFFDE68A) else Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "${weather.tempC}° ${weather.label}",
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = NunitoRoundedFamily,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "C:${weather.highC}° T:${weather.lowC}°",
+                                            color = Color.White.copy(alpha = 0.80f),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontFamily = NunitoRoundedFamily
+                                        )
+                                    }
+                                }
+
+                                // 2. Live Battery Ring button
+                                val ringColor = when {
+                                    battery.isCharging -> Color(0xFF6EE7B7)
+                                    battery.level <= 20 -> Color(0xFFFB7185)
+                                    else -> Color.White
+                                }
                                 Box(
                                     modifier = Modifier
-                                        .size(6.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
-                                        .background(if (isSyncingCalendar) CoolPalette.Cobalt else CoolPalette.SyncGreen)
-                                )
-                                Text(
-                                    text = syncStatusBadge ?: if (todayEvents.isNotEmpty()) "${todayEvents.size} lịch hôm nay" else "Google Calendar",
-                                    color = Color(0xFF2B3834),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = NunitoRoundedFamily
+                                        .background(Color.White.copy(alpha = 0.24f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.48f), CircleShape)
+                                        .clickable {
+                                            selectedDay = null
+                                            activeWidgetSheet = LockWidgetSheet.BATTERY
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Canvas(modifier = Modifier.fillMaxSize().padding(3.dp)) {
+                                        drawArc(
+                                            color = Color.White.copy(alpha = 0.22f),
+                                            startAngle = -90f,
+                                            sweepAngle = 360f,
+                                            useCenter = false,
+                                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                                        )
+                                        drawArc(
+                                            color = ringColor,
+                                            startAngle = -90f,
+                                            sweepAngle = 360f * (battery.level / 100f),
+                                            useCenter = false,
+                                            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (battery.isCharging) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Bolt,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF6EE7B7),
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = "${battery.level}",
+                                                color = Color.White,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontFamily = NunitoRoundedFamily,
+                                                lineHeight = 12.sp
+                                            )
+                                        }
+                                        Text(
+                                            text = if (battery.isCharging) "SẠC" else "PIN",
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            fontSize = 6.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = NunitoRoundedFamily,
+                                            lineHeight = 7.sp
+                                        )
+                                    }
+                                }
+
+                                // 3. Live Sunset / Sunrise button
+                                val nowMin = nowTime.hour * 60 + nowTime.minute
+                                val isBeforeSunset = nowMin in weather.sunTimes.sunriseMin until weather.sunTimes.sunsetMin
+                                val sunText = if (isBeforeSunset) weather.sunTimes.sunsetStr else weather.sunTimes.sunriseStr
+                                val sunLabel = if (isBeforeSunset) "LẶN" else "MỌC"
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.24f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.48f), CircleShape)
+                                        .clickable {
+                                            selectedDay = null
+                                            activeWidgetSheet = LockWidgetSheet.SUN
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.WbTwilight,
+                                            contentDescription = sunLabel,
+                                            tint = Color(0xFFFDE68A),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = sunText,
+                                            color = Color.White,
+                                            fontSize = 9.8.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFamily = NunitoRoundedFamily,
+                                            lineHeight = 11.sp
+                                        )
+                                        Text(
+                                            text = sunLabel,
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            fontSize = 6.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = NunitoRoundedFamily,
+                                            lineHeight = 7.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3 Interactive Swipe Dots
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            repeat(3) { idx ->
+                                val active = idx == activeSlot
+                                Box(
+                                    modifier = Modifier
+                                        .height(5.dp)
+                                        .width(if (active) 20.dp else 5.dp)
+                                        .clip(CircleShape)
+                                        .background(if (active) Color.White else Color.White.copy(alpha = 0.42f))
+                                        .clickable {
+                                            val delta = ((idx - activeSlot + 4) % 3) - 1
+                                            if (delta != 0) {
+                                                scope.launch {
+                                                    pagerState.animateScrollToPage(pagerState.currentPage + delta)
+                                                }
+                                            }
+                                        }
                                 )
                             }
                         }
                     }
 
-                    // Weekday row
-                    val weekDays = listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
-                    Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                        weekDays.forEachIndexed { idx, label ->
-                            Text(
-                                text = label,
-                                modifier = Modifier.weight(1f),
-                                textAlign = TextAlign.Center,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = NunitoRoundedFamily,
-                                color = if (idx == 6) CoolPalette.SundayRed else Color(0xFF4F5F5A)
-                            )
-                        }
-                    }
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                    // Borderless Month Grid
-                    val cells = remember(currentMonth) { buildMonthCells(currentMonth) }
-                    val rows = cells.chunked(7)
-                    val maxChips = if (settings.fodHeightDp >= 148 || settings.topSplitRatio >= 0.40f) 1 else 2
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    // PINTEREST STACKED MILKY-FROSTED GLASS CALENDAR CARD (NON-OVERLAPPING LIP!)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight((1f - settings.topSplitRatio.coerceIn(0.30f, 0.44f)).coerceAtLeast(0.45f))
+                            .padding(horizontal = 10.dp)
+                            .graphicsLayer {
+                                val p = calRiseProgress.value
+                                translationY = 42f * (1f - p)
+                                alpha = p
+                            }
                     ) {
-                        rows.forEach { week ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                week.forEachIndexed { colIdx, date ->
-                                    val inMonth = date.monthValue == currentMonth.monthValue
-                                    val isToday = date == today
-                                    val isSun = colIdx == 6
-                                    val evs = if (inMonth) eventsMap[date].orEmpty() else emptyList()
-                                    val visible = evs.take(maxChips)
-                                    val overflow = evs.size - visible.size
+                        // Clean difference-clipped Pinterest lip — ZERO seam bleeding behind translucent card!
+                        StackedGlassLip(
+                            mainCardCornerRadius = 27.dp,
+                            lipOffset = 7.dp,
+                            horizontalInset = 18.dp,
+                            modifier = Modifier.fillMaxSize()
+                        )
 
-                                    Column(
+                        // Main milky glass calendar card
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = 7.dp)
+                                .clip(RoundedCornerShape(27.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.76f),
+                                            Color(0xFFF3F8F6).copy(alpha = 0.62f),
+                                            Color(0xFFEBF2EF).copy(alpha = 0.52f)
+                                        )
+                                    )
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.68f), RoundedCornerShape(27.dp))
+                                .padding(horizontal = 10.dp, vertical = 10.dp)
+                        ) {
+                            // Header pill row
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Tháng ${currentMonth.monthValue}, ${currentMonth.year}",
+                                    color = CoolPalette.InkPrimary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = NunitoRoundedFamily,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.85f))
+                                        .border(1.dp, Color.White, CircleShape)
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxSize()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .alpha(if (inMonth) 1f else 0.28f)
-                                            .clickable(enabled = inMonth) {
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.78f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.94f), CircleShape)
+                                            .clickable { triggerManualCloudSync() },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = "Cập nhật Google Calendar ngay",
+                                            tint = if (isSyncingCalendar) CoolPalette.Cobalt else Color(0xFF2B3834),
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .graphicsLayer {
+                                                    rotationZ = if (isSyncingCalendar) spinAngle else 0f
+                                                }
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.72f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.90f), CircleShape)
+                                            .clickable {
                                                 activeWidgetSheet = null
-                                                selectedDay = date
+                                                selectedDay = today
                                             }
-                                            .padding(horizontal = 2.dp, vertical = 2.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(width = 21.dp, height = 19.dp)
+                                                .size(6.dp)
                                                 .clip(CircleShape)
-                                                .background(if (isToday) Color.White else Color.Transparent),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "${date.dayOfMonth}",
-                                                fontSize = 10.5.sp,
-                                                fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Bold,
-                                                fontFamily = NunitoRoundedFamily,
-                                                color = when {
-                                                    isToday -> CoolPalette.InkPrimary
-                                                    isSun -> CoolPalette.SundayRed
-                                                    else -> Color(0xFF16201D)
-                                                }
-                                            )
-                                        }
-                                        visible.forEach { ev ->
-                                            Row(
+                                                .background(if (isSyncingCalendar) CoolPalette.Cobalt else CoolPalette.SyncGreen)
+                                        )
+                                        Text(
+                                            text = syncStatusBadge ?: if (todayEvents.isNotEmpty()) "${todayEvents.size} lịch hôm nay" else "Google Calendar",
+                                            color = Color(0xFF2B3834),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = NunitoRoundedFamily
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Weekday row
+                            val weekDays = listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+                            Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                                weekDays.forEachIndexed { idx, label ->
+                                    Text(
+                                        text = label,
+                                        modifier = Modifier.weight(1f),
+                                        textAlign = TextAlign.Center,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = NunitoRoundedFamily,
+                                        color = if (idx == 6) CoolPalette.SundayRed else Color(0xFF4F5F5A)
+                                    )
+                                }
+                            }
+
+                            // Borderless Month Grid
+                            val cells = remember(currentMonth) { buildMonthCells(currentMonth) }
+                            val rows = cells.chunked(7)
+                            val maxChips = if (settings.fodHeightDp >= 148 || settings.topSplitRatio >= 0.40f) 1 else 2
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                rows.forEach { week ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        week.forEachIndexed { colIdx, date ->
+                                            val inMonth = date.monthValue == currentMonth.monthValue
+                                            val isToday = date == today
+                                            val isSun = colIdx == 6
+                                            val evs = if (inMonth) eventsMap[date].orEmpty() else emptyList()
+                                            val visible = evs.take(maxChips)
+                                            val overflow = evs.size - visible.size
+
+                                            Column(
                                                 modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(CircleShape)
-                                                    .background(Color.White.copy(alpha = 0.72f))
-                                                    .border(0.5.dp, Color.White.copy(alpha = 0.9f), CircleShape)
-                                                    .padding(horizontal = 3.dp, vertical = 1.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                    .weight(1f)
+                                                    .fillMaxSize()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .alpha(if (inMonth) 1f else 0.28f)
+                                                    .clickable(enabled = inMonth) {
+                                                        activeWidgetSheet = null
+                                                        selectedDay = date
+                                                    }
+                                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(1.5.dp)
                                             ) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(4.dp)
+                                                        .size(width = 21.dp, height = 19.dp)
                                                         .clip(CircleShape)
-                                                        .background(Color(ev.color))
-                                                )
-                                                Text(
-                                                    text = ev.title,
-                                                    fontSize = 7.sp,
-                                                    lineHeight = 9.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontFamily = NunitoRoundedFamily,
-                                                    color = Color(0xFF1D2824),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Clip
-                                                )
+                                                        .background(if (isToday) Color.White else Color.Transparent),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = "${date.dayOfMonth}",
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Bold,
+                                                        fontFamily = NunitoRoundedFamily,
+                                                        color = when {
+                                                            isToday -> CoolPalette.InkPrimary
+                                                            isSun -> CoolPalette.SundayRed
+                                                            else -> Color(0xFF16201D)
+                                                        }
+                                                    )
+                                                }
+                                                visible.forEach { ev ->
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(CircleShape)
+                                                            .background(Color.White.copy(alpha = 0.72f))
+                                                            .border(0.5.dp, Color.White.copy(alpha = 0.9f), CircleShape)
+                                                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(4.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color(ev.color))
+                                                        )
+                                                        Text(
+                                                            text = ev.title,
+                                                            fontSize = 7.sp,
+                                                            lineHeight = 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontFamily = NunitoRoundedFamily,
+                                                            color = Color(0xFF1D2824),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Clip
+                                                        )
+                                                    }
+                                                }
+                                                if (overflow > 0) {
+                                                    Text(
+                                                        text = "+$overflow",
+                                                        fontSize = 7.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF455650)
+                                                    )
+                                                }
                                             }
-                                        }
-                                        if (overflow > 0) {
-                                            Text(
-                                                text = "+$overflow",
-                                                fontSize = 7.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF455650)
-                                            )
                                         }
                                     }
                                 }
                             }
                         }
                     }
+
+                    // CLEAN FOD CLEARANCE ZONE — NO fingerprint icon, NO text!
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(settings.fodHeightDp.dp)
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        onFingerprintHandoff()
+                                    }
+                                }
+                            }
+                    )
                 }
             }
-
-            // CLEAN FOD CLEARANCE ZONE — NO fingerprint icon, NO text!
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(settings.fodHeightDp.dp)
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitFirstDown(requireUnconsumed = false)
-                                onFingerprintHandoff()
-                            }
-                        }
-                    }
-            )
         }
 
         // ==================== PINTEREST GLASS DAY DETAIL POPUP (NO 06:00-24:00 BAR!) ====================
