@@ -1,10 +1,6 @@
 package com.xiaomicalendar.lock.lockscreen
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.provider.MediaStore
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,9 +23,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -38,7 +37,9 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -52,11 +53,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -68,6 +76,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -75,24 +84,26 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.xiaomicalendar.lock.calendar.CalendarEventItem
 import com.xiaomicalendar.lock.data.AppSettings
+import com.xiaomicalendar.lock.data.BatterySnapshot
 import com.xiaomicalendar.lock.data.KLockRuntimeCache
 import com.xiaomicalendar.lock.data.MotivationalQuote
 import com.xiaomicalendar.lock.data.MotivationalQuotes
+import com.xiaomicalendar.lock.data.StackedDeckBackgroundStyle
 import com.xiaomicalendar.lock.data.StackedDeckColors
 import com.xiaomicalendar.lock.data.WeatherSnapshot
 import com.xiaomicalendar.lock.data.contrastingInkColor
 import com.xiaomicalendar.lock.data.isLightColor
-import com.xiaomicalendar.lock.lunar.LunarDate
 import com.xiaomicalendar.lock.lunar.VietnameseLunarCalendar
-import com.xiaomicalendar.lock.ui.theme.ClockCondensedFamily
+import com.xiaomicalendar.lock.ui.theme.ClockThinCondensedFamily
 import com.xiaomicalendar.lock.ui.theme.CoolPalette
 import com.xiaomicalendar.lock.ui.theme.NunitoRoundedFamily
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import java.util.Locale
+import kotlin.math.hypot
 
-private val StackedDeckEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val StackedDeckCascadeEasing = CubicBezierEasing(0.20f, 1f, 0.32f, 1f)
 
 @Composable
 internal fun StackedDeckLockTheme(
@@ -103,6 +114,7 @@ internal fun StackedDeckLockTheme(
     currentMonth: YearMonth,
     nowTime: LocalTime,
     weather: WeatherSnapshot,
+    battery: BatterySnapshot,
     eventsMap: Map<LocalDate, List<CalendarEventItem>>,
     isSyncingCalendar: Boolean,
     syncStatusBadge: String?,
@@ -110,11 +122,11 @@ internal fun StackedDeckLockTheme(
     onSyncCalendar: () -> Unit,
     onSelectDay: (LocalDate) -> Unit,
     onOpenWeather: () -> Unit,
-    onFingerprintHandoff: () -> Unit,
-    onDismissForAction: () -> Unit
+    onOpenBattery: () -> Unit,
+    onFingerprintHandoff: () -> Unit
 ) {
-    val context = LocalContext.current
     val colors = settings.stackedDeckColors
+    val backgroundStyle = settings.stackedDeckBackgroundStyle
 
     var isExpanded by remember { mutableStateOf(false) }
     var quoteState by remember { mutableStateOf(MotivationalQuotes.randomQuote()) }
@@ -124,46 +136,69 @@ internal fun StackedDeckLockTheme(
         quoteState = MotivationalQuotes.randomQuote(excludeIndex = quoteState.first)
     }
 
-    val expandProgress by animateFloatAsState(
-        targetValue = if (isExpanded) 1f else 0f,
-        animationSpec = tween(durationMillis = 380, easing = StackedDeckEasing),
-        label = "stackedDeckExpand"
-    )
-    val utilityProgress by animateFloatAsState(
+    // Staggered reversible 2-tier cascade:
+    // Expand: Clock + Calendar start at 0ms (420ms), Utility trails at 95ms (420ms).
+    // Collapse: Utility tucks up first at 0ms (300ms), Calendar + Clock tuck at 55ms (340ms).
+    val calProgress by animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0f,
         animationSpec = tween(
-            durationMillis = 420,
-            delayMillis = if (isExpanded) 55 else 0,
-            easing = StackedDeckEasing
+            durationMillis = if (isExpanded) 420 else 340,
+            delayMillis = if (isExpanded) 0 else 55,
+            easing = StackedDeckCascadeEasing
+        ),
+        label = "stackedDeckCalendar"
+    )
+    val utilProgress by animateFloatAsState(
+        targetValue = if (isExpanded) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (isExpanded) 420 else 300,
+            delayMillis = if (isExpanded) 95 else 0,
+            easing = StackedDeckCascadeEasing
         ),
         label = "stackedDeckUtility"
     )
 
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val todayEvents = eventsMap[today].orEmpty()
-    val todayLunar = remember(today) { VietnameseLunarCalendar.convertSolarToLunar(today) }
     val weekdayText = remember(today) { VietnameseLunarCalendar.vietnameseWeekday(today.dayOfWeek.value) }
     val clockText = remember(nowTime.hour, nowTime.minute) {
         String.format(Locale.US, "%02d:%02d", nowTime.hour, nowTime.minute)
     }
 
-    // Layer 0 — Base Backdrop
+    val isLightBase = isLightColor(colors.baseColor)
+    val baseFillColor = Color(colors.baseColor)
+
+    // Layer 0 — Base Backdrop (always paints baseColor first; CUSTOM_PHOTO overlays full-bleed)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(colors.baseColor))
+            .background(baseFillColor)
     ) {
-        val baseImageUri = settings.stackedDeckBaseImageUri
-        if (!baseImageUri.isNullOrBlank()) {
+        if (backgroundStyle == StackedDeckBackgroundStyle.CUSTOM_PHOTO &&
+            !settings.stackedDeckBaseImageUri.isNullOrBlank()
+        ) {
             CachedDeckImage(
-                uriString = baseImageUri,
+                uriString = settings.stackedDeckBaseImageUri,
                 modifier = Modifier.fillMaxSize()
             )
-        } else {
-            HardwareMinimalBackdropCanvas(
-                baseColorArgb = colors.baseColor,
-                fodHeightDp = settings.fodHeightDp.dp,
-                modifier = Modifier.fillMaxSize()
+        } else if (backgroundStyle == StackedDeckBackgroundStyle.OP1_CONSOLE ||
+            backgroundStyle == StackedDeckBackgroundStyle.FB02_SPLIT
+        ) {
+            // Subtle full-height matte hardware sheen so there is no seam at status bar or FOD
+            val highlight = if (isLightBase) Color.White else Color.Black
+            val shade = if (isLightBase) Color(0xFF14181A) else Color(0xFFF5F7FA)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                highlight.copy(alpha = if (isLightBase) 0.05f else 0.08f),
+                                Color.Transparent,
+                                shade.copy(alpha = 0.04f)
+                            )
+                        )
+                    )
             )
         }
 
@@ -177,26 +212,37 @@ internal fun StackedDeckLockTheme(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .clipToBounds()
             ) {
                 val deckHeight = maxHeight
-                val expandedClockHeight = if (deckHeight < 480.dp) 76.dp else 84.dp
-                val collapsedClockHeight = (deckHeight * 0.58f)
-                    .coerceIn(250.dp, 460.dp)
-                    .coerceAtMost((deckHeight - 20.dp).coerceAtLeast(expandedClockHeight))
-                val clockCardHeight = lerp(collapsedClockHeight, expandedClockHeight, expandProgress)
+                val collapsedClockHeight = deckHeight * 0.54f
+                val expandedClockHeight = deckHeight * 0.34f
+                val clockHeight = lerp(collapsedClockHeight, expandedClockHeight, calProgress)
 
-                val cardGap = 8.dp
-                val bottomBreathing = 6.dp
-                val utilityCardHeight = if (deckHeight < 540.dp) 96.dp else 104.dp
-                val calendarCardHeight = (
-                    deckHeight - expandedClockHeight - utilityCardHeight - cardGap * 2 - bottomBreathing
-                ).coerceAtLeast(0.dp)
+                val cardGap = 6.dp
+                val utilityHeight = if (deckHeight < 560.dp) 86.dp else 94.dp
+                val calendarHeight = (deckHeight - (deckHeight * 0.34f) - 20.dp - utilityHeight)
+                    .coerceAtLeast(196.dp)
 
-                // Empty backdrop tap target (above FOD, including side margins) toggles expand/collapse
-                Box(
+                val backdropArtAlpha = (1f - calProgress * 0.85f).coerceIn(0.15f, 1f)
+
+                // Decorative backdrop art positioned cleanly below the collapsed clock card area
+                StackedDeckBackdrop(
+                    style = backgroundStyle,
+                    colors = colors,
+                    collapsedClockHeight = collapsedClockHeight,
+                    deckHeight = deckHeight,
+                    decorativeAlpha = backdropArtAlpha,
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(0f)
+                )
+
+                // Empty backdrop tap target (above FOD, including decorative art area) toggles expand/collapse
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(0.5f)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -205,83 +251,89 @@ internal fun StackedDeckLockTheme(
                         }
                 )
 
-                // Layer 3 — Utility Card (staggered slide-down behind Calendar & Clock)
-                if (utilityProgress > 0.01f) {
-                    StackedUtilityCard(
-                        colors = colors,
-                        quote = quoteState.second,
-                        weather = weather,
-                        onRotateQuote = {
-                            quoteState = MotivationalQuotes.randomQuote(excludeIndex = quoteState.first)
-                        },
-                        onOpenWeather = onOpenWeather,
-                        onLaunchCamera = {
-                            launchSecureCamera(context, onDismissForAction)
-                        },
+                // Tier 3 (zIndex 1f) — Utility Card physically slides out from behind Calendar's bottom edge
+                if (utilProgress > 0.01f) {
+                    val utilSlotTop = clockHeight + cardGap + calendarHeight * calProgress + cardGap
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 12.dp)
-                            .padding(bottom = bottomBreathing)
                             .fillMaxWidth()
-                            .height(utilityCardHeight)
+                            .height(utilityHeight + 6.dp)
+                            .offset { IntOffset(0, utilSlotTop.roundToPx()) }
                             .zIndex(1f)
-                            .graphicsLayer {
-                                translationY = -44.dp.toPx() * (1f - utilityProgress)
-                                val scale = 0.94f + 0.06f * utilityProgress
-                                scaleX = scale
-                                scaleY = scale
-                                alpha = utilityProgress
-                            }
-                    )
+                            .clipToBounds()
+                    ) {
+                        StackedUtilityCard(
+                            colors = colors,
+                            quote = quoteState.second,
+                            weather = weather,
+                            battery = battery,
+                            onRotateQuote = {
+                                quoteState = MotivationalQuotes.randomQuote(excludeIndex = quoteState.first)
+                            },
+                            onOpenWeather = onOpenWeather,
+                            onOpenBattery = onOpenBattery,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .fillMaxWidth()
+                                .height(utilityHeight)
+                                .graphicsLayer {
+                                    translationY = -(utilityHeight.toPx() + 16.dp.toPx()) * (1f - utilProgress)
+                                    alpha = (utilProgress / 0.16f).coerceIn(0f, 1f)
+                                }
+                        )
+                    }
                 }
 
-                // Layer 2 — Calendar Card (slides out from behind Top Clock Card)
-                if (expandProgress > 0.01f && calendarCardHeight > 48.dp) {
-                    StackedCalendarCard(
-                        colors = colors,
-                        today = today,
-                        currentMonth = currentMonth,
-                        eventsMap = eventsMap,
-                        todayEventsCount = todayEvents.size,
-                        isSyncingCalendar = isSyncingCalendar,
-                        syncStatusBadge = syncStatusBadge,
-                        spinAngle = spinAngle,
-                        cardHeight = calendarCardHeight,
-                        onSyncCalendar = onSyncCalendar,
-                        onSelectDay = onSelectDay,
+                // Tier 2 (zIndex 2f) — Compact Calendar Card physically slides out from behind Clock's bottom edge
+                if (calProgress > 0.01f) {
+                    val calSlotTop = clockHeight + cardGap
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(horizontal = 12.dp)
-                            .padding(top = expandedClockHeight + cardGap)
                             .fillMaxWidth()
-                            .height(calendarCardHeight)
+                            .height(calendarHeight + 8.dp)
+                            .offset { IntOffset(0, calSlotTop.roundToPx()) }
                             .zIndex(2f)
-                            .graphicsLayer {
-                                translationY = -36.dp.toPx() * (1f - expandProgress)
-                                val scale = 0.96f + 0.04f * expandProgress
-                                scaleX = scale
-                                scaleY = scale
-                                alpha = expandProgress
-                            }
-                    )
+                            .clipToBounds()
+                    ) {
+                        StackedCalendarCard(
+                            colors = colors,
+                            today = today,
+                            currentMonth = currentMonth,
+                            eventsMap = eventsMap,
+                            todayEventsCount = todayEvents.size,
+                            isSyncingCalendar = isSyncingCalendar,
+                            syncStatusBadge = syncStatusBadge,
+                            spinAngle = spinAngle,
+                            cardHeight = calendarHeight,
+                            onSyncCalendar = onSyncCalendar,
+                            onSelectDay = onSelectDay,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .fillMaxWidth()
+                                .height(calendarHeight)
+                                .graphicsLayer {
+                                    translationY = -(calendarHeight.toPx() + 16.dp.toPx()) * (1f - calProgress)
+                                    alpha = (calProgress / 0.14f).coerceIn(0f, 1f)
+                                }
+                        )
+                    }
                 }
 
-                // Layer 1 — Top Clock Card (front-most card in the deck)
+                // Tier 1 (zIndex 3f) — Top Clock Card (tall ultra-thin stretched clock in both states)
                 StackedClockCard(
                     colors = colors,
                     clockImageUri = settings.stackedDeckClockImageUri,
                     clockText = clockText,
                     weekdayText = weekdayText,
                     today = today,
-                    todayLunar = todayLunar,
-                    expandProgress = expandProgress,
+                    expandProgress = calProgress,
                     onToggleExpand = { isExpanded = !isExpanded },
                     onSelectToday = { onSelectDay(today) },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(horizontal = 12.dp)
                         .fillMaxWidth()
-                        .height(clockCardHeight)
+                        .height(clockHeight)
                         .zIndex(3f)
                 )
             }
@@ -337,99 +389,574 @@ private fun CachedDeckImage(
 }
 
 @Composable
-private fun HardwareMinimalBackdropCanvas(
+private fun StackedDeckBackdrop(
+    style: StackedDeckBackgroundStyle,
+    colors: StackedDeckColors,
+    collapsedClockHeight: Dp,
+    deckHeight: Dp,
+    decorativeAlpha: Float,
+    modifier: Modifier = Modifier
+) {
+    when (style) {
+        StackedDeckBackgroundStyle.OP1_CONSOLE -> Op1ConsoleBackdrop(
+            colors = colors,
+            collapsedClockHeight = collapsedClockHeight,
+            deckHeight = deckHeight,
+            modifier = modifier.alpha(decorativeAlpha)
+        )
+        StackedDeckBackgroundStyle.FB02_SPLIT -> Fb02SplitBackdrop(
+            baseColorArgb = colors.baseColor,
+            collapsedClockHeight = collapsedClockHeight,
+            deckHeight = deckHeight,
+            modifier = modifier.alpha(decorativeAlpha)
+        )
+        StackedDeckBackgroundStyle.MINIMAL_SOLID,
+        StackedDeckBackgroundStyle.CUSTOM_PHOTO -> Unit
+    }
+}
+
+@Composable
+private fun Op1ConsoleBackdrop(
+    colors: StackedDeckColors,
+    collapsedClockHeight: Dp,
+    deckHeight: Dp,
+    modifier: Modifier = Modifier
+) {
+    val isLight = isLightColor(colors.baseColor)
+    val baseColor = Color(colors.baseColor)
+    val accentColor = Color(colors.clockAccentColor)
+    val accentInk = Color(contrastingInkColor(colors.clockAccentColor))
+
+    val remainingHeight = (deckHeight - collapsedClockHeight).coerceAtLeast(110.dp)
+    val topGap = (remainingHeight * 0.08f).coerceIn(14.dp, 22.dp)
+    val consoleHeight = (remainingHeight * 0.44f).coerceIn(92.dp, 114.dp)
+
+    val playKeyTop = lerpColor(accentColor, Color.White, 0.10f)
+    val playKeyBottom = lerpColor(accentColor, Color.Black, 0.12f)
+    val pauseKeyTop = if (isLight) Color(0xFF6B7077) else Color(0xFF424750)
+    val pauseKeyBottom = if (isLight) Color(0xFF53575E) else Color(0xFF2D3138)
+    val keyRim = if (isLight) Color(0xFF141619).copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.92f)
+    val oledBorder = if (isLight) Color(0xFF111317).copy(alpha = 0.32f) else Color.White.copy(alpha = 0.18f)
+
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = collapsedClockHeight + topGap, start = 16.dp, end = 16.dp)
+                .height(consoleHeight),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left column: Tactile Rotary Knob + 6 LEDs over glossy black FOCUS 24 OLED mini-screen
+            Column(
+                modifier = Modifier
+                    .weight(0.41f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Top: Rotary knob + 6 horizontal LED dots (2 lit in accentColor, 4 muted)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.46f)
+                ) {
+                    val h = size.height
+                    val w = size.width
+                    val knobR = (h * 0.44f).coerceIn(12.dp.toPx(), 19.dp.toPx())
+                    val knobCx = knobR + 2.dp.toPx()
+                    val knobCy = h * 0.50f
+
+                    // Soft tactile drop shadow under rotary knob
+                    drawCircle(
+                        color = Color.Black.copy(alpha = if (isLight) 0.22f else 0.45f),
+                        radius = knobR * 1.03f,
+                        center = Offset(knobCx + 1.4.dp.toPx(), knobCy + 2.8.dp.toPx())
+                    )
+
+                    // Outer metallic ring body
+                    val knobLight = if (isLight) Color(0xFFF3F5F7) else Color(0xFF4C525C)
+                    val knobDark = if (isLight) Color(0xFFC5CAD1) else Color(0xFF23272E)
+                    drawCircle(
+                        brush = Brush.linearGradient(
+                            colors = listOf(knobLight, knobDark),
+                            start = Offset(knobCx - knobR, knobCy - knobR),
+                            end = Offset(knobCx + knobR, knobCy + knobR)
+                        ),
+                        radius = knobR,
+                        center = Offset(knobCx, knobCy)
+                    )
+                    drawCircle(
+                        color = if (isLight) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.14f),
+                        radius = knobR - 0.5.dp.toPx(),
+                        center = Offset(knobCx, knobCy),
+                        style = Stroke(width = 0.9.dp.toPx())
+                    )
+
+                    // Accent center core + right-pointing indicator notch
+                    val coreR = knobR * 0.44f
+                    val notchStart = Offset(knobCx + coreR * 0.55f, knobCy)
+                    val notchEnd = Offset(knobCx + knobR - 1.dp.toPx(), knobCy)
+
+                    // Subtle recessed groove shadow under notch & core
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.22f),
+                        radius = coreR + 0.6.dp.toPx(),
+                        center = Offset(knobCx, knobCy + 0.6.dp.toPx())
+                    )
+                    drawLine(
+                        color = Color.Black.copy(alpha = 0.20f),
+                        start = notchStart.copy(y = knobCy + 0.7.dp.toPx()),
+                        end = notchEnd.copy(y = knobCy + 0.7.dp.toPx()),
+                        strokeWidth = 3.2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+
+                    drawLine(
+                        color = accentColor,
+                        start = notchStart,
+                        end = notchEnd,
+                        strokeWidth = 2.8.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                lerpColor(accentColor, Color.White, 0.22f),
+                                accentColor,
+                                lerpColor(accentColor, Color.Black, 0.18f)
+                            ),
+                            center = Offset(knobCx - coreR * 0.25f, knobCy - coreR * 0.25f),
+                            radius = coreR * 1.25f
+                        ),
+                        radius = coreR,
+                        center = Offset(knobCx, knobCy)
+                    )
+
+                    // 6 horizontal LED dots to the right of the knob (first 2 lit, 4 muted)
+                    val ledStartX = knobCx + knobR + 10.dp.toPx()
+                    val ledEndX = (w - 3.dp.toPx()).coerceAtLeast(ledStartX + 20.dp.toPx())
+                    val ledStep = (ledEndX - ledStartX) / 5f
+                    val ledR = 2.4.dp.toPx()
+                    val mutedLed = if (isLight) Color(0xFF8C919A).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.20f)
+
+                    for (i in 0 until 6) {
+                        val lx = ledStartX + i * ledStep
+                        if (i < 2) {
+                            drawCircle(
+                                color = accentColor.copy(alpha = 0.26f),
+                                radius = ledR * 1.85f,
+                                center = Offset(lx, knobCy)
+                            )
+                            drawCircle(
+                                color = accentColor,
+                                radius = ledR,
+                                center = Offset(lx, knobCy)
+                            )
+                        } else {
+                            drawCircle(
+                                color = mutedLed,
+                                radius = ledR,
+                                center = Offset(lx, knobCy)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Bottom: Glossy black rounded OLED mini-screen ("FOCUS", "24", audio/battery glyphs)
+                val oledShape = RoundedCornerShape(6.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.50f)
+                        .shadow(elevation = 3.dp, shape = oledShape, clip = false)
+                        .clip(oledShape)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFF15171B), Color(0xFF07080A), Color(0xFF0B0C0F))
+                            )
+                        )
+                        .border(0.8.dp, oledBorder, oledShape)
+                        .padding(horizontal = 7.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "FOCUS",
+                            color = Color(0xFFF3F4F6),
+                            fontSize = 8.5.sp,
+                            lineHeight = 9.sp,
+                            letterSpacing = 0.7.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = NunitoRoundedFamily,
+                            maxLines = 1,
+                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(2.5.dp))
+                                .border(0.75.dp, Color(0xFFE5E7EB).copy(alpha = 0.85f), RoundedCornerShape(2.5.dp))
+                                .padding(horizontal = 3.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "24",
+                                color = Color(0xFFF3F4F6),
+                                fontSize = 6.5.sp,
+                                lineHeight = 7.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = NunitoRoundedFamily,
+                                maxLines = 1,
+                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                            )
+                        }
+                    }
+
+                    // Minimal OLED bottom audio & battery glyphs
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                    ) {
+                        val h = size.height
+                        val w = size.width
+                        val glyphColor = Color(0xFFE5E7EB)
+                        val stroke = 1.dp.toPx()
+
+                        // Left: minimal headphone arch + earcups
+                        val hpCenter = Offset(4.5.dp.toPx(), h * 0.56f)
+                        val hpRadius = 3.2.dp.toPx()
+                        drawArc(
+                            color = glyphColor,
+                            startAngle = 180f,
+                            sweepAngle = 180f,
+                            useCenter = false,
+                            topLeft = Offset(hpCenter.x - hpRadius, hpCenter.y - hpRadius),
+                            size = Size(hpRadius * 2f, hpRadius * 2f),
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        drawRoundRect(
+                            color = glyphColor,
+                            topLeft = Offset(hpCenter.x - hpRadius - 0.6.dp.toPx(), hpCenter.y - 0.4.dp.toPx()),
+                            size = Size(1.8.dp.toPx(), 3.2.dp.toPx()),
+                            cornerRadius = CornerRadius(1.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = glyphColor,
+                            topLeft = Offset(hpCenter.x + hpRadius - 1.2.dp.toPx(), hpCenter.y - 0.4.dp.toPx()),
+                            size = Size(1.8.dp.toPx(), 3.2.dp.toPx()),
+                            cornerRadius = CornerRadius(1.dp.toPx())
+                        )
+
+                        // Play triangle next to headphones
+                        val playX = 12.5.dp.toPx()
+                        val playPath = Path().apply {
+                            moveTo(playX, h * 0.22f)
+                            lineTo(playX + 4.8.dp.toPx(), h * 0.54f)
+                            lineTo(playX, h * 0.86f)
+                            close()
+                        }
+                        drawPath(path = playPath, color = glyphColor)
+
+                        // Right: tiny clock badge + battery glyph
+                        val batW = 8.5.dp.toPx()
+                        val batH = 5.2.dp.toPx()
+                        val batX = w - batW - 2.dp.toPx()
+                        val batY = (h - batH) * 0.55f
+                        drawRoundRect(
+                            color = glyphColor,
+                            topLeft = Offset(batX, batY),
+                            size = Size(batW, batH),
+                            cornerRadius = CornerRadius(1.2.dp.toPx()),
+                            style = Stroke(width = 0.9.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = glyphColor,
+                            topLeft = Offset(batX + 1.5.dp.toPx(), batY + 1.3.dp.toPx()),
+                            size = Size(batW * 0.52f, batH - 2.6.dp.toPx()),
+                            cornerRadius = CornerRadius(0.6.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = glyphColor,
+                            topLeft = Offset(batX + batW + 0.5.dp.toPx(), batY + batH * 0.28f),
+                            size = Size(1.1.dp.toPx(), batH * 0.44f),
+                            cornerRadius = CornerRadius(0.5.dp.toPx())
+                        )
+
+                        // Tiny clock icon to the left of battery
+                        val clkR = 2.8.dp.toPx()
+                        val clkCenter = Offset(batX - clkR - 3.5.dp.toPx(), h * 0.55f)
+                        drawCircle(
+                            color = glyphColor.copy(alpha = 0.85f),
+                            radius = clkR,
+                            center = clkCenter,
+                            style = Stroke(width = 0.85.dp.toPx())
+                        )
+                        drawLine(
+                            color = glyphColor,
+                            start = clkCenter,
+                            end = Offset(clkCenter.x, clkCenter.y - clkR * 0.55f),
+                            strokeWidth = 0.8.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = glyphColor,
+                            start = clkCenter,
+                            end = Offset(clkCenter.x + clkR * 0.45f, clkCenter.y + clkR * 0.25f),
+                            strokeWidth = 0.8.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+            }
+
+            // Center column: PLAY (accent) & PAUSE (charcoal) tactile rounded-square keys
+            Column(
+                modifier = Modifier
+                    .weight(0.21f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val keyShape = RoundedCornerShape(5.dp)
+
+                // Top key: PLAY
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .shadow(elevation = 3.dp, shape = keyShape, clip = false)
+                        .clip(keyShape)
+                        .background(Brush.verticalGradient(listOf(playKeyTop, playKeyBottom)))
+                        .border(1.dp, keyRim, keyShape)
+                        .padding(top = 4.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Text(
+                        text = "PLAY",
+                        color = accentInk.copy(alpha = 0.90f),
+                        fontSize = 7.5.sp,
+                        lineHeight = 8.sp,
+                        letterSpacing = 0.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = NunitoRoundedFamily,
+                        maxLines = 1,
+                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                    )
+                }
+
+                // Bottom key: PAUSE
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .shadow(elevation = 3.dp, shape = keyShape, clip = false)
+                        .clip(keyShape)
+                        .background(Brush.verticalGradient(listOf(pauseKeyTop, pauseKeyBottom)))
+                        .border(1.dp, keyRim, keyShape)
+                        .padding(top = 4.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Text(
+                        text = "PAUSE",
+                        color = Color(0xFFE5E7EB).copy(alpha = 0.88f),
+                        fontSize = 7.5.sp,
+                        lineHeight = 8.sp,
+                        letterSpacing = 0.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = NunitoRoundedFamily,
+                        maxLines = 1,
+                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                    )
+                }
+            }
+
+            // Right column: Recessed 10x10 circular speaker grille dot matrix with inner acoustic core shading
+            Box(
+                modifier = Modifier
+                    .weight(0.38f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                val grilleShape = RoundedCornerShape(6.dp)
+                val plateTop = if (isLight) lerpColor(baseColor, Color.White, 0.14f) else lerpColor(baseColor, Color.White, 0.08f)
+                val plateBottom = if (isLight) lerpColor(baseColor, Color.Black, 0.10f) else lerpColor(baseColor, Color.Black, 0.18f)
+                val plateBorder = if (isLight) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.14f)
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .aspectRatio(1.06f, matchHeightConstraintsFirst = true)
+                        .shadow(elevation = 2.5.dp, shape = grilleShape, clip = false)
+                        .clip(grilleShape)
+                        .background(Brush.verticalGradient(listOf(plateTop, plateBottom)))
+                        .border(0.8.dp, plateBorder, grilleShape)
+                ) {
+                    val pad = 5.dp.toPx()
+                    val gridW = (size.width - pad * 2f).coerceAtLeast(1f)
+                    val gridH = (size.height - pad * 2f).coerceAtLeast(1f)
+                    val stepX = gridW / 9f
+                    val stepY = gridH / 9f
+                    val holeR = (minOf(stepX, stepY) * 0.34f).coerceAtLeast(1.2.dp.toPx())
+                    val bevelOffset = 0.55.dp.toPx()
+                    val bevelColor = if (isLight) Color.White.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.10f)
+                    val outerHoleColor = if (isLight) Color(0xFF636870) else Color(0xFF14171D)
+                    val coreHoleColor = Color(0xFF07090C)
+
+                    for (row in 0 until 10) {
+                        for (col in 0 until 10) {
+                            val cx = pad + col * stepX
+                            val cy = pad + row * stepY
+                            val distNorm = hypot((col - 4.5f).toDouble(), (row - 4.5f).toDouble()).toFloat() / 4.7f
+                            val acousticCoreWeight = (1f - ((distNorm - 0.18f) / 0.58f).coerceIn(0f, 1f))
+                            val holeColor = lerpColor(outerHoleColor, coreHoleColor, acousticCoreWeight)
+
+                            // Subtle bottom-right machined bevel rim
+                            drawCircle(
+                                color = bevelColor,
+                                radius = holeR,
+                                center = Offset(cx + bevelOffset * 0.5f, cy + bevelOffset)
+                            )
+                            // Punched perforation hole
+                            drawCircle(
+                                color = holeColor.copy(alpha = 0.72f + 0.24f * acousticCoreWeight),
+                                radius = holeR,
+                                center = Offset(cx, cy)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Fb02SplitBackdrop(
     baseColorArgb: Long,
-    fodHeightDp: Dp,
+    collapsedClockHeight: Dp,
+    deckHeight: Dp,
     modifier: Modifier = Modifier
 ) {
     val isLight = isLightColor(baseColorArgb)
-    val lineColor = if (isLight) Color(0xFF14181A) else Color(0xFFF5F7FA)
+    val hairlineColor = if (isLight) Color(0xFF14181A) else Color(0xFFF5F7FA)
     val highlightColor = if (isLight) Color.White else Color.Black
 
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val fodPx = fodHeightDp.toPx()
-        val safeBottomY = (h - fodPx - 14.dp.toPx()).coerceAtLeast(h * 0.62f)
-        val dividerY = (h * 0.60f).coerceAtMost(safeBottomY - 96.dp.toPx()).coerceAtLeast(h * 0.50f)
-        val sideInset = 18.dp.toPx()
-        val strokePx = 0.85.dp.toPx()
+    Box(modifier = modifier) {
+        // Crisp T-shaped hairline divider below collapsed clock card down to bottom horizontal rule above FOD
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val topY = (collapsedClockHeight + 2.dp).toPx()
+            val bottomDividerY = (deckHeight - 14.dp).toPx().coerceAtLeast(topY + 64.dp.toPx())
+            val centerX = w * 0.5f
+            val vStroke = 0.9.dp.toPx()
+            val hStroke = 1.4.dp.toPx()
 
-        // Subtle matte hardware surface gradient
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    highlightColor.copy(alpha = if (isLight) 0.04f else 0.06f),
-                    Color.Transparent,
-                    lineColor.copy(alpha = 0.04f)
-                )
+            // Vertical center hairline
+            drawLine(
+                color = hairlineColor.copy(alpha = if (isLight) 0.22f else 0.20f),
+                start = Offset(centerX, topY),
+                end = Offset(centerX, bottomDividerY),
+                strokeWidth = vStroke
             )
-        )
+            drawLine(
+                color = highlightColor.copy(alpha = if (isLight) 0.20f else 0.12f),
+                start = Offset(centerX + vStroke, topY),
+                end = Offset(centerX + vStroke, bottomDividerY),
+                strokeWidth = vStroke * 0.7f
+            )
 
-        // Horizontal machined hairline divider
-        drawLine(
-            color = lineColor.copy(alpha = 0.10f),
-            start = Offset(sideInset, dividerY),
-            end = Offset(w - sideInset, dividerY),
-            strokeWidth = strokePx
-        )
-        drawLine(
-            color = highlightColor.copy(alpha = 0.06f),
-            start = Offset(sideInset, dividerY + strokePx),
-            end = Offset(w - sideInset, dividerY + strokePx),
-            strokeWidth = strokePx * 0.7f
-        )
+            // Crisp horizontal hairline above FOD
+            drawLine(
+                color = hairlineColor.copy(alpha = if (isLight) 0.42f else 0.32f),
+                start = Offset(0f, bottomDividerY),
+                end = Offset(w, bottomDividerY),
+                strokeWidth = hStroke
+            )
+            drawLine(
+                color = highlightColor.copy(alpha = if (isLight) 0.24f else 0.14f),
+                start = Offset(0f, bottomDividerY + hStroke),
+                end = Offset(w, bottomDividerY + hStroke),
+                strokeWidth = vStroke * 0.75f
+            )
+        }
 
-        // Vertical lower-half panel split
-        val centerX = w * 0.5f
-        drawLine(
-            color = lineColor.copy(alpha = 0.09f),
-            start = Offset(centerX, dividerY),
-            end = Offset(centerX, safeBottomY),
-            strokeWidth = strokePx
-        )
+        // Glossy black FB-02 status badge in the upper-right quadrant
+        val outerFrameShape = RoundedCornerShape(9.dp)
+        val innerBadgeShape = RoundedCornerShape(6.dp)
+        val outerBezelColor = if (isLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.16f)
+        val outerWellColor = if (isLight) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.30f)
 
-        // Minimal hardware registration crosshair in left lower quadrant
-        val leftCenterX = sideInset + (centerX - sideInset) * 0.5f
-        val lowerMidY = (dividerY + safeBottomY) * 0.5f
-        val tickArm = 7.dp.toPx()
-        drawLine(
-            color = lineColor.copy(alpha = 0.10f),
-            start = Offset(leftCenterX - tickArm, lowerMidY),
-            end = Offset(leftCenterX + tickArm, lowerMidY),
-            strokeWidth = strokePx
-        )
-        drawLine(
-            color = lineColor.copy(alpha = 0.10f),
-            start = Offset(leftCenterX, lowerMidY - tickArm),
-            end = Offset(leftCenterX, lowerMidY + tickArm),
-            strokeWidth = strokePx
-        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = collapsedClockHeight + 16.dp, end = 16.dp)
+                .clip(outerFrameShape)
+                .background(outerWellColor)
+                .border(0.8.dp, outerBezelColor, outerFrameShape)
+                .padding(3.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .width(74.dp)
+                    .height(34.dp)
+                    .shadow(elevation = 2.dp, shape = innerBadgeShape, clip = false)
+                    .clip(innerBadgeShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF17191E), Color(0xFF07080A), Color(0xFF0D0F13))
+                        )
+                    )
+                    .border(0.7.dp, Color.White.copy(alpha = 0.12f), innerBadgeShape)
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 3 stepped vertical pill bars (bright white + 2 stepped gray/translucent bars)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxHeight()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.5.dp)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(Color(0xFFF8FAFC))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(4.5.dp)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(Color(0xFF9CA3AF))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(4.5.dp)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(Color(0xFF64748B).copy(alpha = 0.55f))
+                    )
+                }
 
-        // Recessed 6x6 dot-matrix grille in right lower quadrant
-        val rightSpanW = (w - sideInset) - centerX
-        val lowerSpanH = (safeBottomY - dividerY).coerceAtLeast(48.dp.toPx())
-        val gridSpan = minOf(rightSpanW * 0.62f, lowerSpanH * 0.68f).coerceIn(54.dp.toPx(), 132.dp.toPx())
-        val gridCenterX = centerX + rightSpanW * 0.5f
-        val gridStartX = gridCenterX - gridSpan * 0.5f
-        val gridStartY = lowerMidY - gridSpan * 0.5f
-        val step = gridSpan / 5f
-        val dotRadius = 1.75.dp.toPx()
-        val bevelOffset = 0.6.dp.toPx()
-
-        for (row in 0 until 6) {
-            for (col in 0 until 6) {
-                val cx = gridStartX + col * step
-                val cy = gridStartY + row * step
-                drawCircle(
-                    color = highlightColor.copy(alpha = 0.06f),
-                    radius = dotRadius,
-                    center = Offset(cx, cy + bevelOffset)
-                )
-                drawCircle(
-                    color = lineColor.copy(alpha = 0.11f),
-                    radius = dotRadius,
-                    center = Offset(cx, cy)
+                // Tiny FB-02 label on the top-right
+                Text(
+                    text = "FB-02",
+                    color = Color(0xFF9CA3AF).copy(alpha = 0.85f),
+                    fontSize = 7.sp,
+                    lineHeight = 8.sp,
+                    letterSpacing = 0.4.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = NunitoRoundedFamily,
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.Top),
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                 )
             }
         }
@@ -443,7 +970,6 @@ private fun StackedClockCard(
     clockText: String,
     weekdayText: String,
     today: LocalDate,
-    todayLunar: LunarDate,
     expandProgress: Float,
     onToggleExpand: () -> Unit,
     onSelectToday: () -> Unit,
@@ -453,9 +979,7 @@ private fun StackedClockCard(
     val clockBg = Color(colors.clockCardColor)
     val accentColor = Color(colors.clockAccentColor)
     val clockTextColor = Color(colors.clockTextColor)
-
-    val collapsedAlpha = (1f - expandProgress * 1.85f).coerceIn(0f, 1f)
-    val expandedAlpha = ((expandProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
+    val verticalPad = lerp(14.dp, 9.dp, expandProgress)
 
     Box(
         modifier = modifier
@@ -488,151 +1012,40 @@ private fun StackedClockCard(
             )
         }
 
-        // Collapsed tall layout
-        if (collapsedAlpha > 0.01f) {
-            Column(
+        // Unified tall ultra-thin clock layout in BOTH collapsed (54%) and expanded (34%) states
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = verticalPad),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Top solar date pill only (clickable -> opens today's day sheet)
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .graphicsLayer {
-                        alpha = collapsedAlpha
-                        translationY = -14.dp.toPx() * expandProgress
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .clip(CircleShape)
+                    .background(clockTextColor.copy(alpha = 0.10f))
+                    .border(0.8.dp, clockTextColor.copy(alpha = 0.18f), CircleShape)
+                    .clickable { onSelectToday() }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(clockTextColor.copy(alpha = 0.10f))
-                        .border(0.8.dp, clockTextColor.copy(alpha = 0.18f), CircleShape)
-                        .clickable { onSelectToday() }
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "$weekdayText, ${today.dayOfMonth} Th${today.monthValue}",
-                        color = clockTextColor.copy(alpha = 0.94f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = NunitoRoundedFamily,
-                        maxLines = 1
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(3.5.dp)
-                            .clip(CircleShape)
-                            .background(accentColor)
-                    )
-                    Text(
-                        text = "${todayLunar.day}/${todayLunar.month}${if (todayLunar.isLeap) "N" else ""} ÂL",
-                        color = clockTextColor.copy(alpha = 0.76f),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = NunitoRoundedFamily,
-                        maxLines = 1
-                    )
-                }
-
-                StretchedCondensedClock(
-                    clockText = clockText,
-                    color = clockTextColor,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                Text(
+                    text = "$weekdayText, ${today.dayOfMonth} Th${today.monthValue}",
+                    color = clockTextColor.copy(alpha = 0.94f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = NunitoRoundedFamily,
+                    maxLines = 1
                 )
-
-                // Subtle 3-dot expand cue in clockAccentColor
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 2.dp)
-                ) {
-                    repeat(3) {
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(accentColor.copy(alpha = 0.85f))
-                        )
-                    }
-                }
             }
-        }
 
-        // Expanded compact horizontal header
-        if (expandedAlpha > 0.01f) {
-            Row(
+            StretchedCondensedClock(
+                clockText = clockText,
+                color = clockTextColor,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 18.dp, vertical = 10.dp)
-                    .graphicsLayer {
-                        alpha = expandedAlpha
-                        translationY = 10.dp.toPx() * (1f - expandProgress)
-                    },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelectToday() }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "$weekdayText, ${today.dayOfMonth} Tháng ${today.monthValue}",
-                        color = clockTextColor,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = NunitoRoundedFamily,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${todayLunar.day}/${todayLunar.month}${if (todayLunar.isLeap) " Nhuận" else ""} Âm lịch",
-                        color = clockTextColor.copy(alpha = 0.72f),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = NunitoRoundedFamily,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = clockText,
-                        color = clockTextColor,
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = ClockCondensedFamily,
-                        letterSpacing = 1.sp,
-                        lineHeight = 36.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        repeat(3) {
-                            Box(
-                                modifier = Modifier
-                                    .size(4.5.dp)
-                                    .clip(CircleShape)
-                                    .background(accentColor.copy(alpha = 0.90f))
-                            )
-                        }
-                    }
-                }
-            }
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
         }
 
         // Crisp outer accent border drawn above image/scrim
@@ -661,8 +1074,8 @@ private fun StretchedCondensedClock(
         val textMeasurer = rememberTextMeasurer()
         val refStyle = remember {
             TextStyle(
-                fontFamily = ClockCondensedFamily,
-                fontWeight = FontWeight.Black,
+                fontFamily = ClockThinCondensedFamily,
+                fontWeight = FontWeight.Light,
                 fontSize = 100.sp,
                 fontFeatureSettings = "tnum",
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -686,9 +1099,10 @@ private fun StretchedCondensedClock(
         val refBaseline = refLayout.firstBaseline.coerceIn(refH * 0.65f, refH)
         val refInkH = (refBaseline * 0.84f).coerceAtLeast(refH * 0.62f)
 
-        val targetW = availW * 0.92f
-        val targetInkH = availH * 0.80f
+        val targetW = availW * 0.90f
+        val targetInkH = availH * 0.84f
 
+        // Base font size depends only on width so vertical collapse/expand is 100% GPU graphicsLayer transform
         val fontSizeSp = (100f * (targetW / refW)).coerceIn(28f, 360f)
         val scaleFromRef = fontSizeSp / 100f
         val renderedW = refW * scaleFromRef
@@ -696,10 +1110,18 @@ private fun StretchedCondensedClock(
         val renderedLineH = refH * scaleFromRef
         val renderedDescent = (refH - refBaseline) * scaleFromRef
 
-        val safeScaleX = (targetW / renderedW).coerceAtMost(1.0f)
-        val desiredScaleY = (targetInkH / renderedInkH).coerceIn(0.60f, 2.0f)
-        val maxSafeScaleY = ((availH * 1.12f) / renderedLineH).coerceAtLeast(0.55f)
+        val desiredScaleY = (targetInkH / renderedInkH).coerceIn(0.55f, 2.35f)
+        val maxSafeScaleY = ((availH * 1.12f) / renderedLineH).coerceAtLeast(0.50f)
         val finalScaleY = desiredScaleY.coerceAtMost(maxSafeScaleY)
+
+        // Preserve tall ultra-thin proportions if vertical height compresses below natural height
+        val widthFitScaleX = (targetW / renderedW).coerceAtMost(1.0f)
+        val proportionGuardX = if (finalScaleY < 0.92f) {
+            (finalScaleY / 0.92f).coerceIn(0.72f, 1.0f)
+        } else {
+            1.0f
+        }
+        val finalScaleX = widthFitScaleX * proportionGuardX
         val opticalOffsetY = renderedDescent * finalScaleY * 0.35f
 
         Text(
@@ -712,7 +1134,7 @@ private fun StretchedCondensedClock(
             modifier = Modifier
                 .wrapContentSize(unbounded = true)
                 .graphicsLayer {
-                    scaleX = safeScaleX
+                    scaleX = finalScaleX
                     scaleY = finalScaleY
                     translationY = opticalOffsetY
                 }
@@ -740,7 +1162,7 @@ private fun StackedCalendarCard(
     val isLight = isLightColor(colors.calendarCardColor)
     val ink = Color(contrastingInkColor(colors.calendarCardColor))
     val inkSecondary = ink.copy(alpha = 0.66f)
-    val inkMuted = ink.copy(alpha = 0.48f)
+    val inkMuted = ink.copy(alpha = 0.50f)
     val chipBg = if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.10f)
     val chipBorder = if (isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.16f)
     val sundayColor = if (isLight) CoolPalette.SundayRed else Color(0xFFFF7B89)
@@ -752,7 +1174,13 @@ private fun StackedCalendarCard(
     val cellLunars = remember(cells) {
         cells.associateWith { VietnameseLunarCalendar.convertSolarToLunar(it) }
     }
-    val showEventChip = cardHeight >= 380.dp && rows.size <= 5
+
+    val estimatedRowHeight = ((cardHeight - 54.dp) / rows.size.coerceAtLeast(1))
+    val showEventChip = estimatedRowHeight >= 31.dp
+    val showOverflowBelowChip = estimatedRowHeight >= 46.dp
+    val compactTextStyle = remember {
+        TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+    }
 
     Column(
         modifier = modifier
@@ -764,36 +1192,37 @@ private fun StackedCalendarCard(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {}
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .padding(horizontal = 9.dp, vertical = 7.dp)
     ) {
-        // Header row: Month title + Sync button + Today events badge
+        // Compact header row: Month title + Sync button + Today events badge
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 8.dp),
+                .padding(bottom = 5.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "Tháng ${currentMonth.monthValue}, ${currentMonth.year}",
                 color = ink,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 fontFamily = NunitoRoundedFamily,
+                style = compactTextStyle,
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(chipBg)
                     .border(0.8.dp, chipBorder, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
             )
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(23.dp)
                         .clip(CircleShape)
                         .background(chipBg)
                         .border(0.8.dp, chipBorder, CircleShape)
@@ -805,7 +1234,7 @@ private fun StackedCalendarCard(
                         contentDescription = "Cập nhật Google Calendar ngay",
                         tint = if (isSyncingCalendar) accentColor else ink,
                         modifier = Modifier
-                            .size(14.dp)
+                            .size(13.dp)
                             .graphicsLayer {
                                 rotationZ = if (isSyncingCalendar) spinAngle else 0f
                             }
@@ -818,13 +1247,13 @@ private fun StackedCalendarCard(
                         .background(chipBg)
                         .border(0.8.dp, chipBorder, CircleShape)
                         .clickable { onSelectDay(today) }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
+                            .size(5.5.dp)
                             .clip(CircleShape)
                             .background(if (isSyncingCalendar) accentColor else CoolPalette.SyncGreen)
                     )
@@ -832,10 +1261,11 @@ private fun StackedCalendarCard(
                         text = syncStatusBadge
                             ?: if (todayEventsCount > 0) "$todayEventsCount lịch hôm nay" else "Hôm nay",
                         color = ink,
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = NunitoRoundedFamily,
-                        maxLines = 1
+                        maxLines = 1,
+                        style = compactTextStyle
                     )
                 }
             }
@@ -846,27 +1276,28 @@ private fun StackedCalendarCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 4.dp)
+                .padding(bottom = 3.dp)
         ) {
             weekDays.forEachIndexed { idx, label ->
                 Text(
                     text = label,
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
-                    fontSize = 9.5.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = NunitoRoundedFamily,
-                    color = if (idx == 6) sundayColor else inkSecondary
+                    color = if (idx == 6) sundayColor else inkSecondary,
+                    style = compactTextStyle
                 )
             }
         }
 
-        // Full 7-column month grid
+        // Compact 7-column month grid (5-6 rows)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(1.5.dp)
         ) {
             rows.forEach { week ->
                 Row(
@@ -886,23 +1317,23 @@ private fun StackedCalendarCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .alpha(if (inMonth) 1f else 0.26f)
                                 .clickable(enabled = inMonth) { onSelectDay(date) }
-                                .padding(horizontal = 1.dp, vertical = 2.dp),
+                                .padding(horizontal = 1.dp, vertical = 1.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             // Solar day with today highlight ring in clockAccentColor
                             Box(
                                 modifier = Modifier
-                                    .size(width = 23.dp, height = 20.dp)
+                                    .size(width = 21.dp, height = 16.dp)
                                     .clip(CircleShape)
                                     .then(
                                         if (isToday) {
                                             Modifier
-                                                .background(accentColor.copy(alpha = 0.16f))
-                                                .border(1.5.dp, accentColor, CircleShape)
+                                                .background(accentColor.copy(alpha = 0.18f))
+                                                .border(1.3.dp, accentColor, CircleShape)
                                         } else {
                                             Modifier
                                         }
@@ -911,10 +1342,11 @@ private fun StackedCalendarCard(
                             ) {
                                 Text(
                                     text = "${date.dayOfMonth}",
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     lineHeight = 11.sp,
                                     fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Bold,
                                     fontFamily = NunitoRoundedFamily,
+                                    style = compactTextStyle,
                                     color = when {
                                         isToday -> ink
                                         isSun -> sundayColor
@@ -929,50 +1361,73 @@ private fun StackedCalendarCard(
                                 val isSpecialLunar = lunar.day == 1 || lunar.day == 15
                                 Text(
                                     text = lunarLabel,
-                                    fontSize = 7.5.sp,
-                                    lineHeight = 9.sp,
+                                    fontSize = 7.sp,
+                                    lineHeight = 8.sp,
                                     fontWeight = if (isSpecialLunar) FontWeight.Bold else FontWeight.Medium,
                                     fontFamily = NunitoRoundedFamily,
                                     color = if (isSpecialLunar) lunarSpecialColor else inkMuted,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Clip
+                                    overflow = TextOverflow.Clip,
+                                    style = compactTextStyle
                                 )
                             }
 
-                            // Event chip or colored dots
+                            // 1 short event title chip per day (+N overflow if > 1 event)
                             if (evs.isNotEmpty()) {
                                 if (showEventChip) {
                                     val firstEv = evs.first()
+                                    val evColor = Color(firstEv.color)
+                                    val overflowCount = evs.size - 1
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(CircleShape)
-                                            .background(chipBg)
-                                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(evColor.copy(alpha = if (isLight) 0.15f else 0.24f))
+                                            .padding(horizontal = 2.5.dp, vertical = 1.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(4.dp)
+                                                .size(3.5.dp)
                                                 .clip(CircleShape)
-                                                .background(Color(firstEv.color))
+                                                .background(evColor)
                                         )
                                         Text(
                                             text = firstEv.title,
-                                            fontSize = 6.5.sp,
-                                            lineHeight = 8.sp,
+                                            fontSize = 6.2.sp,
+                                            lineHeight = 7.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = NunitoRoundedFamily,
                                             color = ink,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Clip
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = compactTextStyle,
+                                            modifier = Modifier.weight(1f)
                                         )
+                                        if (overflowCount > 0 && !showOverflowBelowChip) {
+                                            Text(
+                                                text = "+$overflowCount",
+                                                fontSize = 5.8.sp,
+                                                lineHeight = 7.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontFamily = NunitoRoundedFamily,
+                                                color = inkSecondary,
+                                                maxLines = 1,
+                                                style = compactTextStyle
+                                            )
+                                        }
                                     }
-                                    if (evs.size > 1) {
-                                        EventDotsRow(
-                                            events = evs.drop(1),
-                                            overflowInk = inkSecondary
+                                    if (overflowCount > 0 && showOverflowBelowChip) {
+                                        Text(
+                                            text = "+$overflowCount",
+                                            fontSize = 6.2.sp,
+                                            lineHeight = 7.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFamily = NunitoRoundedFamily,
+                                            color = inkSecondary,
+                                            maxLines = 1,
+                                            style = compactTextStyle
                                         )
                                     }
                                 } else {
@@ -998,13 +1453,13 @@ private fun EventDotsRow(
     val visibleDots = events.take(3)
     val overflow = events.size - visibleDots.size
     Row(
-        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         visibleDots.forEach { ev ->
             Box(
                 modifier = Modifier
-                    .size(4.5.dp)
+                    .size(4.dp)
                     .clip(CircleShape)
                     .background(Color(ev.color))
             )
@@ -1012,7 +1467,7 @@ private fun EventDotsRow(
         if (overflow > 0) {
             Text(
                 text = "+$overflow",
-                fontSize = 6.5.sp,
+                fontSize = 6.sp,
                 lineHeight = 7.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = NunitoRoundedFamily,
@@ -1027,9 +1482,10 @@ private fun StackedUtilityCard(
     colors: StackedDeckColors,
     quote: MotivationalQuote,
     weather: WeatherSnapshot,
+    battery: BatterySnapshot,
     onRotateQuote: () -> Unit,
     onOpenWeather: () -> Unit,
-    onLaunchCamera: () -> Unit,
+    onOpenBattery: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cardShape = RoundedCornerShape(22.dp)
@@ -1039,8 +1495,17 @@ private fun StackedUtilityCard(
     val inkSecondary = ink.copy(alpha = 0.68f)
     val pillBg = if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.10f)
     val pillBorder = if (isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.16f)
-    val accentColor = Color(colors.clockAccentColor)
-    val accentInk = Color(contrastingInkColor(colors.clockAccentColor))
+
+    val batteryTint = when {
+        battery.isCharging -> if (isLight) Color(0xFF059669) else Color(0xFF6EE7B7)
+        battery.level <= 20 -> if (isLight) CoolPalette.SundayRed else Color(0xFFFB7185)
+        else -> ink
+    }
+    val batteryIcon = when {
+        battery.isCharging -> Icons.Rounded.Bolt
+        battery.level <= 20 -> Icons.Rounded.BatteryAlert
+        else -> Icons.Rounded.BatteryFull
+    }
 
     Column(
         modifier = modifier
@@ -1052,13 +1517,15 @@ private fun StackedUtilityCard(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {}
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
     ) {
-        // Motivational Quote (tap to rotate immediately)
+        // Centered Motivational Quote (tap to rotate immediately across all 178 quotes)
         AnimatedContent(
             targetState = quote,
             transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+            contentAlignment = Alignment.Center,
             label = "stackedDeckQuote",
             modifier = Modifier
                 .fillMaxWidth()
@@ -1066,7 +1533,13 @@ private fun StackedUtilityCard(
                 .clip(RoundedCornerShape(10.dp))
                 .clickable { onRotateQuote() }
         ) { currentQuote ->
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.5.dp, Alignment.CenterVertically)
+            ) {
                 Text(
                     text = "“${currentQuote.text}”",
                     color = ink,
@@ -1074,49 +1547,56 @@ private fun StackedUtilityCard(
                     lineHeight = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = NunitoRoundedFamily,
+                    textAlign = TextAlign.Center,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Text(
-                    text = "— ${currentQuote.author}",
-                    color = inkSecondary,
-                    fontSize = 9.5.sp,
-                    lineHeight = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = NunitoRoundedFamily,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (currentQuote.author.isNotBlank()) {
+                    Text(
+                        text = "— ${currentQuote.author}",
+                        color = inkSecondary,
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = NunitoRoundedFamily,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
 
-        // Bottom Utility Row: Live Weather Pill + Accent Camera Button
+        // Bottom Utility Row: Symmetrical Live Weather chip & Live Battery chip
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Live Weather chip
             Row(
                 modifier = Modifier
-                    .weight(1f, fill = false)
+                    .weight(1f)
                     .clip(CircleShape)
                     .background(pillBg)
                     .border(0.8.dp, pillBorder, CircleShape)
                     .clickable { onOpenWeather() }
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
             ) {
                 Icon(
                     imageVector = weatherVector(weather.code, weather.isDay),
                     contentDescription = "Thời tiết",
                     tint = if (weather.code <= 2 && weather.isDay && !isLight) Color(0xFFFDE68A) else ink,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = "${weather.tempC}° · ${weather.label}",
                     color = ink,
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = NunitoRoundedFamily,
                     maxLines = 1,
@@ -1124,63 +1604,34 @@ private fun StackedUtilityCard(
                 )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
-
+            // Live Battery chip
             Row(
                 modifier = Modifier
+                    .weight(1f)
                     .clip(CircleShape)
-                    .background(accentColor)
-                    .clickable { onLaunchCamera() }
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .background(pillBg)
+                    .border(0.8.dp, pillBorder, CircleShape)
+                    .clickable { onOpenBattery() }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PhotoCamera,
-                    contentDescription = "Mở Camera",
-                    tint = accentInk,
-                    modifier = Modifier.size(15.dp)
+                    imageVector = batteryIcon,
+                    contentDescription = "Pin",
+                    tint = batteryTint,
+                    modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = "Camera",
-                    color = accentInk,
+                    text = "${battery.level}% · ${if (battery.isCharging) "Đang sạc" else "Pin"}",
+                    color = ink,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = NunitoRoundedFamily,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
-    }
-}
-
-private fun launchSecureCamera(
-    context: Context,
-    onDismissForAction: () -> Unit
-) {
-    val secureIntent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    try {
-        context.startActivity(secureIntent)
-    } catch (_: ActivityNotFoundException) {
-        launchFallbackCamera(context, onDismissForAction)
-    } catch (_: SecurityException) {
-        launchFallbackCamera(context, onDismissForAction)
-    }
-}
-
-private fun launchFallbackCamera(
-    context: Context,
-    onDismissForAction: () -> Unit
-) {
-    onDismissForAction()
-    val fallbackIntent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    try {
-        context.startActivity(fallbackIntent)
-    } catch (_: Exception) {
-        // Device has no camera activity available
     }
 }

@@ -405,6 +405,7 @@ private fun LockScreenBody(
                 currentMonth = currentMonth,
                 nowTime = nowTime,
                 weather = weather,
+                battery = battery,
                 eventsMap = eventsMap,
                 isSyncingCalendar = isSyncingCalendar,
                 syncStatusBadge = syncStatusBadge,
@@ -418,8 +419,11 @@ private fun LockScreenBody(
                     selectedDay = null
                     activeWidgetSheet = LockWidgetSheet.WEATHER
                 },
-                onFingerprintHandoff = onFingerprintHandoff,
-                onDismissForAction = onDismissForAction
+                onOpenBattery = {
+                    selectedDay = null
+                    activeWidgetSheet = LockWidgetSheet.BATTERY
+                },
+                onFingerprintHandoff = onFingerprintHandoff
             )
         } else {
             Box(
