@@ -1711,7 +1711,7 @@ private fun MiniGlassMetric(label: String, value: String, modifier: Modifier = M
     }
 }
 
-private fun weatherVector(code: Int, isDay: Boolean): ImageVector = when {
+internal fun weatherVector(code: Int, isDay: Boolean): ImageVector = when {
     code == 0 -> if (isDay) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay
     code in listOf(1, 2) -> if (isDay) Icons.Rounded.WbCloudy else Icons.Rounded.NightsStay
     code in listOf(3, 45, 48) -> Icons.Rounded.Cloud
@@ -1730,7 +1730,7 @@ private fun shortWeekday(dayOfWeekValue: Int): String = when (dayOfWeekValue) {
     else -> "CN"
 }
 
-private fun buildMonthCells(month: YearMonth): List<LocalDate> {
+internal fun buildMonthCells(month: YearMonth): List<LocalDate> {
     val first = month.atDay(1)
     val startOffset = (first.dayOfWeek.value - 1).coerceAtLeast(0)
     val list = mutableListOf<LocalDate>()
