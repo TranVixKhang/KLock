@@ -34,6 +34,10 @@ object AppUpdater {
     private const val MAX_REDIRECTS = 5
     private const val UPDATE_DIR = "updates"
     private const val UPDATE_APK_NAME = "klock-update.apk"
+    private val TRUSTED_REPO_APK_REGEX = Regex(
+        """https://(?:github\.com|raw\.githubusercontent\.com)/TranVixKhang/KLock/[^\s)\]"'<>]+\.apk(?:\?[^\s)\]"'<>]+)?""",
+        RegexOption.IGNORE_CASE
+    )
 
     fun isNewerVersion(remoteVersion: String, currentVersion: String): Boolean {
         val remote = parseVersionParts(remoteVersion) ?: return false
@@ -88,6 +92,9 @@ object AppUpdater {
                 apkDownloadUrl = url
                 break
             }
+        }
+        if (apkDownloadUrl.isEmpty() && changelog.isNotEmpty()) {
+            apkDownloadUrl = TRUSTED_REPO_APK_REGEX.find(changelog)?.value.orEmpty()
         }
 
         return AppReleaseInfo(

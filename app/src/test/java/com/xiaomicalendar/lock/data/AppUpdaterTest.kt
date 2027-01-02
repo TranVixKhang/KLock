@@ -85,6 +85,38 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun parseLatestReleaseJson_fallsBackToTrustedRepoApkUrlInBody() {
+        val trustedJson = """
+            {
+              "tag_name": "v1.6.0",
+              "html_url": "https://github.com/TranVixKhang/KLock/releases/tag/v1.6.0",
+              "body": "## Download\n- Direct APK: [KLock-v1.6.apk](https://github.com/TranVixKhang/KLock/raw/v1.6.0/releases/KLock-v1.6.apk)",
+              "assets": []
+            }
+        """.trimIndent()
+
+        val trustedInfo = AppUpdater.parseLatestReleaseJson(trustedJson)
+        assertNotNull(trustedInfo)
+        assertEquals(
+            "https://github.com/TranVixKhang/KLock/raw/v1.6.0/releases/KLock-v1.6.apk",
+            trustedInfo!!.apkDownloadUrl
+        )
+
+        val untrustedJson = """
+            {
+              "tag_name": "v1.6.0",
+              "html_url": "https://github.com/TranVixKhang/KLock/releases/tag/v1.6.0",
+              "body": "Download: https://evil.example.com/fake.apk",
+              "assets": []
+            }
+        """.trimIndent()
+
+        val untrustedInfo = AppUpdater.parseLatestReleaseJson(untrustedJson)
+        assertNotNull(untrustedInfo)
+        assertEquals("", untrustedInfo!!.apkDownloadUrl)
+    }
+
+    @Test
     fun parseLatestReleaseJson_returnsNullOnMalformedOrMissingTag() {
         assertNull(AppUpdater.parseLatestReleaseJson(""))
         assertNull(AppUpdater.parseLatestReleaseJson("not json"))

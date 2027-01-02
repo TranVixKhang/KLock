@@ -33,7 +33,7 @@
 - **Xiaomi HyperOS / MIUI** includes quick shortcuts for *Show on Lock Screen* and *Autostart* in the **System** tab.
 
 ## Download
-- Latest APK (v1.6.0): [KLock-v1.6.apk](https://github.com/TranVixKhang/KLock/releases/download/v1.6.0/KLock-v1.6.apk)
+- Latest APK (v1.6.0): [KLock-v1.6.apk](https://github.com/TranVixKhang/KLock/raw/v1.6.0/releases/KLock-v1.6.apk)
 
 ## Build
 ```bash
