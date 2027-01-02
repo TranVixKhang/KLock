@@ -1,6 +1,10 @@
 # KLock
 
-## Key Features (v1.4.1)
+## Key Features (v1.5.0)
+- **Stacked Deck (Xếp Lớp) Lock Screen Theme (Parallel with Classic Glass)**:
+  - Switch seamlessly between **Kính Mờ (Classic Glass)** and **Xếp Lớp (Stacked Deck)** in the **Hình nền** tab.
+  - Tall vertically stretched condensed clock (*Big Shoulders Display*) over a minimal hardware-textured solid backdrop (or custom photo) with tap-to-slide monthly calendar + staggered utility card (90 offline motivational quotes, live weather sheet, and secure lock-screen camera shortcut) while preserving the FOD zone.
+  - Full customization: 5 curated presets, 6 per-layer color controls (18 swatches + Hue/Saturation/Brightness sliders + `#RRGGBB` Hex input), and custom photo uploads for Base and Clock layers with 0ms RAM pre-warming.
 - **IUH Student Portal (`sv.iuh.edu.vn`) 16-Week Auto-Sync**:
   - Built-in persistent-cookie WebView (`sv.iuh.edu.vn/lich-theo-tuan.html`) so your login session stays saved across app restarts.
   - 1-tap **16-Week Full Semester Sync** with official IUH class period hours (Periods 1–16), compact `[LT]` / `[TH]` / `[Thi]` prefixes, room as location, and lecturer/period details in notes (no automatic reminders).
@@ -22,7 +26,7 @@
 - **Xiaomi HyperOS / MIUI** includes quick shortcuts for *Show on Lock Screen* and *Autostart* in the **System** tab.
 
 ## Download
-- Latest APK (v1.4.1): [KLock-v1.4.1.apk](https://github.com/TranVixKhang/KLock/raw/main/releases/KLock-v1.4.1.apk)
+- Latest APK (v1.5.0): [KLock-v1.5.apk](https://github.com/TranVixKhang/KLock/raw/main/releases/KLock-v1.5.apk)
 
 ## Build
 ```bash
