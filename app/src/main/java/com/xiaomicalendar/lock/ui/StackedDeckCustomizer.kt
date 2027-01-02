@@ -80,6 +80,10 @@ private val HueSpectrumColors = listOf(
     Color(0xFFFF0000)
 )
 
+private val DarkAccentText = Color(0xFF7BA4FF)
+private val LightErrorText = Color(0xFFE11D48)
+private val DarkErrorText = Color(0xFFFB7185)
+
 @Composable
 fun LockScreenThemeSelectorCard(
     selectedTheme: LockScreenTheme,
@@ -210,7 +214,11 @@ private fun ThemeOptionTile(
             )
             Text(
                 text = subtitle,
-                color = if (selected) CoolPalette.Cobalt else tokens.muted,
+                color = if (selected) {
+                    if (tokens.isDark) DarkAccentText else CoolPalette.Cobalt
+                } else {
+                    tokens.muted
+                },
                 fontSize = 10.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 fontFamily = NunitoRoundedFamily,
@@ -427,6 +435,7 @@ fun StackedDeckCustomizerSection(
     onPreviewLockScreen: () -> Unit
 ) {
     val tokens = LocalAuroraTokens.current
+    val accentTextColor = if (tokens.isDark) DarkAccentText else CoolPalette.Cobalt
 
     var selectedLayer by remember { mutableStateOf(StackedDeckLayer.BASE) }
     val currentLayerArgb = settings.stackedDeckColors.colorFor(selectedLayer)
@@ -439,29 +448,52 @@ fun StackedDeckCustomizerSection(
     var brightness by remember(selectedLayer) { mutableFloatStateOf(initialHsv.third) }
     var hexText by remember(selectedLayer) { mutableStateOf(formatHexColor(currentLayerArgb)) }
     var isHexError by remember(selectedLayer) { mutableStateOf(false) }
-    var lastEmittedArgb by remember(selectedLayer) { mutableLongStateOf(currentLayerArgb) }
-    var isSliderActive by remember(selectedLayer) { mutableStateOf(false) }
-    var lastUserCommitNanos by remember(selectedLayer) { mutableLongStateOf(0L) }
+    var hasUncommittedSliderEdit by remember(selectedLayer) { mutableStateOf(false) }
+    var pendingCommitArgb by remember(selectedLayer) { mutableStateOf<Long?>(null) }
+    var lastObservedStoreArgb by remember(selectedLayer) { mutableLongStateOf(currentLayerArgb) }
 
-    // Sync local controls when external color changes (e.g., applying a preset or initial DataStore load)
-    LaunchedEffect(selectedLayer, currentLayerArgb, settings.stackedDeckPresetId) {
-        val fromPreset = settings.stackedDeckPresetId != "custom"
-        val elapsedNanos = System.nanoTime() - lastUserCommitNanos
-        val shouldSyncExternal = fromPreset ||
-            (!isSliderActive && currentLayerArgb != lastEmittedArgb && elapsedNanos > 400_000_000L)
+    // Sync local controls ONLY on genuine external DataStore updates, never during
+    // an active/uncommitted slider drag, invalid Hex edit, or while an in-flight local commit awaits echo.
+    LaunchedEffect(selectedLayer, currentLayerArgb) {
+        val previousObserved = lastObservedStoreArgb
+        lastObservedStoreArgb = currentLayerArgb
 
-        if (shouldSyncExternal && (currentLayerArgb != lastEmittedArgb || currentLayerArgb != hsvToArgbLong(hue, saturation, brightness))) {
+        val pending = pendingCommitArgb
+        if (pending != null) {
+            if (currentLayerArgb == pending) {
+                pendingCommitArgb = null
+            }
+            return@LaunchedEffect
+        }
+
+        if (hasUncommittedSliderEdit || isHexError) {
+            return@LaunchedEffect
+        }
+
+        if (currentLayerArgb != previousObserved || currentLayerArgb != hsvToArgbLong(hue, saturation, brightness)) {
             val (h, s, v) = argbLongToHsv(currentLayerArgb)
             hue = h
             saturation = s
             brightness = v
             hexText = formatHexColor(currentLayerArgb)
             isHexError = false
-            lastEmittedArgb = currentLayerArgb
         }
     }
 
     val liveLayerArgb = hsvToArgbLong(hue, saturation, brightness)
+
+    fun flushUncommittedSliderEdit() {
+        if (!hasUncommittedSliderEdit) return
+        hasUncommittedSliderEdit = false
+        val argb = hsvToArgbLong(hue, saturation, brightness)
+        if (argb != currentLayerArgb || pendingCommitArgb != null) {
+            pendingCommitArgb = if (argb != currentLayerArgb) argb else null
+            onSetLayerColor(selectedLayer, argb)
+        }
+    }
+
+    val isShowingCustomState = settings.stackedDeckPresetId == "custom" ||
+        (hasUncommittedSliderEdit && liveLayerArgb != currentLayerArgb)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -497,16 +529,16 @@ fun StackedDeckCustomizerSection(
                         fontFamily = NunitoRoundedFamily
                     )
                 }
-                if (settings.stackedDeckPresetId == "custom") {
+                if (isShowingCustomState) {
                     Text(
                         text = "Tùy chỉnh",
-                        color = CoolPalette.Cobalt,
+                        color = accentTextColor,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = NunitoRoundedFamily,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(CoolPalette.Cobalt.copy(alpha = if (tokens.isDark) 0.20f else 0.10f))
+                            .background(CoolPalette.Cobalt.copy(alpha = if (tokens.isDark) 0.24f else 0.10f))
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
@@ -519,7 +551,7 @@ fun StackedDeckCustomizerSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StackedDeckPresets.forEach { preset ->
-                    val isSelected = settings.stackedDeckPresetId == preset.id
+                    val isSelected = !isShowingCustomState && settings.stackedDeckPresetId == preset.id
                     PresetChip(
                         preset = preset,
                         selected = isSelected,
@@ -531,9 +563,12 @@ fun StackedDeckCustomizerSection(
                             brightness = v
                             hexText = formatHexColor(targetArgb)
                             isHexError = false
-                            isSliderActive = false
-                            lastEmittedArgb = targetArgb
-                            lastUserCommitNanos = System.nanoTime()
+                            hasUncommittedSliderEdit = false
+                            pendingCommitArgb = if (targetArgb != currentLayerArgb || pendingCommitArgb != null) {
+                                targetArgb
+                            } else {
+                                null
+                            }
                             onApplyPreset(preset)
                         }
                     )
@@ -571,10 +606,25 @@ fun StackedDeckCustomizerSection(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val baseFallbackArgb = if (selectedLayer == StackedDeckLayer.BASE) {
+                    liveLayerArgb
+                } else {
+                    settings.stackedDeckColors.baseColor
+                }
+                val clockFallbackArgb = if (selectedLayer == StackedDeckLayer.CLOCK_CARD) {
+                    liveLayerArgb
+                } else {
+                    settings.stackedDeckColors.clockCardColor
+                }
+                val clockAccentPreviewArgb = if (selectedLayer == StackedDeckLayer.CLOCK_ACCENT) {
+                    liveLayerArgb
+                } else {
+                    settings.stackedDeckColors.clockAccentColor
+                }
                 DeckImageSlotCard(
                     title = "Ảnh lớp Nền",
                     imageUri = settings.stackedDeckBaseImageUri,
-                    fallbackColorArgb = settings.stackedDeckColors.baseColor,
+                    fallbackColorArgb = baseFallbackArgb,
                     accentBorderArgb = null,
                     onPick = onPickBaseImage,
                     onClear = onClearBaseImage,
@@ -583,8 +633,8 @@ fun StackedDeckCustomizerSection(
                 DeckImageSlotCard(
                     title = "Ảnh thẻ Đồng hồ",
                     imageUri = settings.stackedDeckClockImageUri,
-                    fallbackColorArgb = settings.stackedDeckColors.clockCardColor,
-                    accentBorderArgb = settings.stackedDeckColors.clockAccentColor,
+                    fallbackColorArgb = clockFallbackArgb,
+                    accentBorderArgb = clockAccentPreviewArgb,
                     onPick = onPickClockImage,
                     onClear = onClearClockImage,
                     modifier = Modifier.weight(1f)
@@ -675,7 +725,12 @@ fun StackedDeckCustomizerSection(
                                 color = if (active) CoolPalette.Cobalt else tokens.cardBorder,
                                 shape = CircleShape
                             )
-                            .clickable { selectedLayer = layer }
+                            .clickable {
+                                if (layer != selectedLayer) {
+                                    flushUncommittedSliderEdit()
+                                    selectedLayer = layer
+                                }
+                            }
                             .padding(horizontal = 11.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -739,9 +794,12 @@ fun StackedDeckCustomizerSection(
                                         brightness = v
                                         hexText = formatHexColor(swatchArgb)
                                         isHexError = false
-                                        isSliderActive = false
-                                        lastEmittedArgb = swatchArgb
-                                        lastUserCommitNanos = System.nanoTime()
+                                        hasUncommittedSliderEdit = false
+                                        pendingCommitArgb = if (swatchArgb != currentLayerArgb || pendingCommitArgb != null) {
+                                            swatchArgb
+                                        } else {
+                                            null
+                                        }
                                         onSetLayerColor(selectedLayer, swatchArgb)
                                     },
                                 contentAlignment = Alignment.Center
@@ -778,15 +836,11 @@ fun StackedDeckCustomizerSection(
                     fontFamily = NunitoRoundedFamily
                 )
 
-                val emitFromHsv: (Float, Float, Float) -> Unit = { h, s, v ->
-                    val newArgb = hsvToArgbLong(h, s, v)
-                    hexText = formatHexColor(newArgb)
+                val previewFromHsv: (Float, Float, Float) -> Unit = { h, s, v ->
+                    hasUncommittedSliderEdit = true
+                    pendingCommitArgb = null
+                    hexText = formatHexColor(hsvToArgbLong(h, s, v))
                     isHexError = false
-                    lastUserCommitNanos = System.nanoTime()
-                    if (newArgb != lastEmittedArgb) {
-                        lastEmittedArgb = newArgb
-                        onSetLayerColor(selectedLayer, newArgb)
-                    }
                 }
 
                 // Hue (0-360°)
@@ -797,14 +851,10 @@ fun StackedDeckCustomizerSection(
                     valueRange = 0f..360f,
                     trackBrush = Brush.horizontalGradient(HueSpectrumColors),
                     onValueChange = { nextHue ->
-                        isSliderActive = true
                         hue = nextHue
-                        emitFromHsv(nextHue, saturation, brightness)
+                        previewFromHsv(nextHue, saturation, brightness)
                     },
-                    onValueChangeFinished = {
-                        isSliderActive = false
-                        lastUserCommitNanos = System.nanoTime()
-                    }
+                    onValueChangeFinished = { flushUncommittedSliderEdit() }
                 )
 
                 // Saturation (0-100%)
@@ -820,14 +870,10 @@ fun StackedDeckCustomizerSection(
                         )
                     ),
                     onValueChange = { nextSat ->
-                        isSliderActive = true
                         saturation = nextSat
-                        emitFromHsv(hue, nextSat, brightness)
+                        previewFromHsv(hue, nextSat, brightness)
                     },
-                    onValueChangeFinished = {
-                        isSliderActive = false
-                        lastUserCommitNanos = System.nanoTime()
-                    }
+                    onValueChangeFinished = { flushUncommittedSliderEdit() }
                 )
 
                 // Brightness / Value (0-100%)
@@ -843,20 +889,16 @@ fun StackedDeckCustomizerSection(
                         )
                     ),
                     onValueChange = { nextVal ->
-                        isSliderActive = true
                         brightness = nextVal
-                        emitFromHsv(hue, saturation, nextVal)
+                        previewFromHsv(hue, saturation, nextVal)
                     },
-                    onValueChangeFinished = {
-                        isSliderActive = false
-                        lastUserCommitNanos = System.nanoTime()
-                    }
+                    onValueChangeFinished = { flushUncommittedSliderEdit() }
                 )
 
                 Spacer(modifier = Modifier.height(2.dp))
 
                 // #RRGGBB Hex OutlinedTextField
-                val hexErrorRed = Color(0xFFE11D48)
+                val hexErrorColor = if (tokens.isDark) DarkErrorText else LightErrorText
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
@@ -870,7 +912,11 @@ fun StackedDeckCustomizerSection(
                             .background(Color(liveLayerArgb))
                             .border(
                                 width = 1.5.dp,
-                                color = if (isHexError) hexErrorRed else tokens.cardBorder,
+                                color = if (isHexError) {
+                                    hexErrorColor
+                                } else {
+                                    Color(contrastingInkColor(liveLayerArgb)).copy(alpha = 0.28f)
+                                },
                                 shape = RoundedCornerShape(14.dp)
                             )
                     )
@@ -885,14 +931,14 @@ fun StackedDeckCustomizerSection(
                                 hue = h
                                 saturation = s
                                 brightness = v
-                                isSliderActive = false
-                                lastUserCommitNanos = System.nanoTime()
-                                if (parsed != lastEmittedArgb) {
-                                    lastEmittedArgb = parsed
+                                hasUncommittedSliderEdit = false
+                                if (parsed != currentLayerArgb || pendingCommitArgb != null) {
+                                    pendingCommitArgb = if (parsed != currentLayerArgb) parsed else null
                                     onSetLayerColor(selectedLayer, parsed)
                                 }
                             } else {
                                 isHexError = true
+                                pendingCommitArgb = null
                             }
                         },
                         label = {
@@ -933,14 +979,14 @@ fun StackedDeckCustomizerSection(
                             focusedTextColor = tokens.ink,
                             unfocusedTextColor = tokens.ink,
                             errorTextColor = tokens.ink,
-                            focusedBorderColor = CoolPalette.Cobalt,
+                            focusedBorderColor = accentTextColor,
                             unfocusedBorderColor = tokens.line,
-                            errorBorderColor = hexErrorRed,
-                            focusedLabelColor = CoolPalette.Cobalt,
+                            errorBorderColor = hexErrorColor,
+                            focusedLabelColor = accentTextColor,
                             unfocusedLabelColor = tokens.muted,
-                            errorLabelColor = hexErrorRed,
-                            errorSupportingTextColor = hexErrorRed,
-                            cursorColor = CoolPalette.Cobalt
+                            errorLabelColor = hexErrorColor,
+                            errorSupportingTextColor = hexErrorColor,
+                            cursorColor = accentTextColor
                         ),
                         modifier = Modifier.weight(1f)
                     )
@@ -955,7 +1001,10 @@ fun StackedDeckCustomizerSection(
                 .height(48.dp)
                 .clip(CircleShape)
                 .background(tokens.btnBg)
-                .clickable(onClick = onPreviewLockScreen)
+                .clickable {
+                    flushUncommittedSliderEdit()
+                    onPreviewLockScreen()
+                }
                 .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
@@ -1069,7 +1118,11 @@ private fun PresetChip(
 
         Text(
             text = preset.name,
-            color = if (selected) CoolPalette.Cobalt else tokens.ink,
+            color = if (selected) {
+                if (tokens.isDark) DarkAccentText else CoolPalette.Cobalt
+            } else {
+                tokens.ink
+            },
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = NunitoRoundedFamily,
@@ -1197,17 +1250,19 @@ private fun DeckImageSlotCard(
                 )
             }
             if (hasImage) {
+                val clearTextColor = if (tokens.isDark) DarkErrorText else LightErrorText
+                val clearBgColor = if (tokens.isDark) Color(0x2EFB7185) else Color(0x22E11D48)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x22E11D48))
+                        .background(clearBgColor)
                         .clickable(onClick = onClear)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Xóa",
-                        color = Color(0xFFE11D48),
+                        color = clearTextColor,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = NunitoRoundedFamily
@@ -1245,7 +1300,7 @@ private fun GradientColorSlider(
             )
             Text(
                 text = valueLabel,
-                color = CoolPalette.Cobalt,
+                color = if (tokens.isDark) DarkAccentText else CoolPalette.Cobalt,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = NunitoRoundedFamily
